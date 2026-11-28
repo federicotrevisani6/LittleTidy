@@ -28,6 +28,7 @@ public enum StorageContentKind: String, Codable, Sendable {
 }
 
 public struct StorageFolderEntry: Identifiable, Codable, Equatable, Sendable {
+    public let rowID: UUID
     public var id: String { path }
     public let path: String
     public let kind: StorageContentKind
@@ -35,6 +36,37 @@ public struct StorageFolderEntry: Identifiable, Codable, Equatable, Sendable {
     public var bytes: Int64?
     public var issue: String?
     public var name: String { URL(fileURLWithPath: path).lastPathComponent }
+    public var isHidden: Bool { name.hasPrefix(".") }
+
+    private enum CodingKeys: String, CodingKey {
+        case path, kind, canExplore, bytes, issue
+    }
+
+    public init(
+        path: String,
+        kind: StorageContentKind,
+        canExplore: Bool,
+        bytes: Int64? = nil,
+        issue: String? = nil
+    ) {
+        self.rowID = StableRowID.uuid(for: path)
+        self.path = path
+        self.kind = kind
+        self.canExplore = canExplore
+        self.bytes = bytes
+        self.issue = issue
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let path = try container.decode(String.self, forKey: .path)
+        self.rowID = StableRowID.uuid(for: path)
+        self.path = path
+        self.kind = try container.decode(StorageContentKind.self, forKey: .kind)
+        self.canExplore = try container.decode(Bool.self, forKey: .canExplore)
+        self.bytes = try container.decodeIfPresent(Int64.self, forKey: .bytes)
+        self.issue = try container.decodeIfPresent(String.self, forKey: .issue)
+    }
 }
 
 public struct StorageFolderListing: Sendable {

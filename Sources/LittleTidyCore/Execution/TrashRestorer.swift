@@ -16,10 +16,12 @@ public struct RestorableItem: Equatable, Sendable, Identifiable {
 
 public struct TrashRestoreResult: Equatable, Sendable {
     public struct Issue: Equatable, Sendable {
+        public let rowID: UUID
         public let name: String
         public let reason: String
 
         public init(name: String, reason: String) {
+            self.rowID = StableRowID.uuid(for: "\(name)\0\(reason)")
             self.name = name
             self.reason = reason
         }

@@ -601,7 +601,8 @@ struct DeveloperStorageReclaimTests {
         let brew = home.appendingPathComponent("brew")
         FileManager.default.createFile(atPath: brew.path, contents: Data("#!/bin/sh\n".utf8), attributes: [.posixPermissions: 0o755])
         let brewRunner = RoutingCommandRunner(routes: [
-            "cleanup --dry-run": Data("==> This operation would free approximately 3GB of disk space.\n".utf8)
+            "cleanup --dry-run": Data("==> This operation would free approximately 3GB of disk space.\n".utf8),
+            "autoremove --dry-run": Data()
         ])
 
         let inventory = try await DeveloperStorageAnalyzer(
@@ -615,7 +616,9 @@ struct DeveloperStorageReclaimTests {
         #expect(item.bytes == 3 * 1_073_741_824)
         #expect(item.recommendation == .recommended)
         #expect(item.xcodeActivityRule == .independent)
-        #expect(await brewRunner.calls == [HomebrewCleanup.dryRunArguments])
+        let calls = await brewRunner.calls
+        #expect(calls.contains(HomebrewCleanup.dryRunArguments))
+        #expect(calls.contains(HomebrewCleanup.autoremoveDryRunArguments))
     }
 
     @Test("Homebrew cleanup refuses an executable outside the standard prefixes")

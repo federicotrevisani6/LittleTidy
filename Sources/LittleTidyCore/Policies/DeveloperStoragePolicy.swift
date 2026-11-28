@@ -236,6 +236,32 @@ public struct DeveloperStoragePolicy: Sendable {
         )
     }
 
+    /// Unused Homebrew dependencies left behind after uninstalling formulae.
+    /// Review-only because a user may still invoke an orphaned dependency directly.
+    public func homebrewAutoremoveDecision() -> DeveloperStorageDecision {
+        DeveloperStorageDecision(
+            activity: .inactive,
+            recoverability: .reinstallable,
+            mechanism: .homebrewAutoremove,
+            consequence: .redownloadRequired,
+            recommendation: .review,
+            reason: "Dependencies no longer required by any installed formula. Review the list before running brew autoremove; reinstall any formula with brew if you use it directly."
+        )
+    }
+
+    /// Older Claude Code binaries left behind in `~/.local/share/claude/versions`
+    /// after an update, when `~/.local/bin/claude` confirms another version is active.
+    public func oldClaudeVersionDecision(activeVersion: String) -> DeveloperStorageDecision {
+        DeveloperStorageDecision(
+            activity: .inactive,
+            recoverability: .reinstallable,
+            mechanism: .trash,
+            consequence: .negligible,
+            recommendation: .recommended,
+            reason: "Older Claude Code binary superseded by active version \(activeVersion). The active version is kept, and moving this binary to Trash is reversible."
+        )
+    }
+
     /// Decision for a verified per-project build or dependency directory.
     public func decision(forProjectBuild classification: ProjectBuildClassification) -> DeveloperStorageDecision {
         DeveloperStorageDecision(

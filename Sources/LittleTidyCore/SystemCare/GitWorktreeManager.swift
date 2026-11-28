@@ -1,6 +1,7 @@
 import Foundation
 
 public struct GitWorktreeRecord: Identifiable, Equatable, Sendable {
+    public let rowID: UUID
     public var id: String { path }
     public let path: String
     public let commonDirectory: String
@@ -8,6 +9,23 @@ public struct GitWorktreeRecord: Identifiable, Equatable, Sendable {
     public let branch: String?
     public let locked: Bool
     public let prunable: Bool
+
+    public init(
+        path: String,
+        commonDirectory: String,
+        head: String,
+        branch: String?,
+        locked: Bool,
+        prunable: Bool
+    ) {
+        self.rowID = StableRowID.uuid(for: path)
+        self.path = path
+        self.commonDirectory = commonDirectory
+        self.head = head
+        self.branch = branch
+        self.locked = locked
+        self.prunable = prunable
+    }
 }
 
 public struct WorktreeInspection: Sendable {

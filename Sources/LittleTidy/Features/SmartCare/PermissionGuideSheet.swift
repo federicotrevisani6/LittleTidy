@@ -14,7 +14,7 @@ struct PermissionGuideSheet: View {
                 SmartCareTile(symbol: "lock.open", tint: Color.accentColor, fill: Color.accentColor.opacity(0.14), size: 44)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("What LittleTidy can read").font(.title2.weight(.semibold))
-                    Text("None of this is required. Without a permission, only the cards that need it say \"Needs access\".")
+                    Text("None of this is required. Without access to a folder, only the matching card says \"Needs access\".")
                         .font(.callout)
                         .foregroundStyle(Color.cleanerSecondaryText)
                 }
@@ -26,18 +26,36 @@ struct PermissionGuideSheet: View {
                         HStack {
                             Text(item.kind.title).font(.headline)
                             Spacer()
-                            stateChip(item.state)
+                            PermissionStateChip(state: item.state)
                         }
                         Text(item.kind.unlocks)
                             .font(.callout)
                             .foregroundStyle(Color.cleanerSecondaryText)
                             .fixedSize(horizontal: false, vertical: true)
-                        if !item.kind.affectedCards.isEmpty {
-                            Text("Cards: " + item.kind.affectedCards.map(\.title).joined(separator: ", "))
-                                .font(.subheadline)
-                                .foregroundStyle(Color.cleanerSecondaryText)
+
+                        if !item.areaStatuses.isEmpty {
+                            VStack(alignment: .leading, spacing: 6) {
+                                ForEach(item.areaStatuses) { areaStatus in
+                                    HStack(spacing: 8) {
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text(areaStatus.area.title)
+                                                .font(.subheadline.weight(.medium))
+                                            Text(areaStatus.area.displayPath)
+                                                .font(.caption.monospaced())
+                                                .foregroundStyle(Color.cleanerSecondaryText)
+                                                .lineLimit(1)
+                                                .truncationMode(.middle)
+                                        }
+                                        Spacer(minLength: 8)
+                                        PermissionFolderChip(status: areaStatus.status)
+                                    }
+                                    .padding(.vertical, 2)
+                                }
+                            }
+                            .padding(.top, 2)
                         }
-                        if item.state == .notConfirmed {
+
+                        if item.state != .confirmed {
                             Button("Open System Settings…") { store.openFullDiskAccessSettings() }
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)
@@ -52,7 +70,7 @@ struct PermissionGuideSheet: View {
 
             HStack {
                 Spacer()
-                if store.permissionItems.contains(where: { $0.state == .notConfirmed }) {
+                if store.permissionItems.contains(where: { $0.state != .confirmed }) {
                     Button("Not Now") { store.dismissPermissionGuide() }.keyboardShortcut(.cancelAction)
                     Button("Done") { store.dismissPermissionGuide() }.keyboardShortcut(.defaultAction)
                 } else {
@@ -61,19 +79,60 @@ struct PermissionGuideSheet: View {
             }
         }
         .padding(24)
-        .frame(width: 520)
+        .frame(width: 540)
+        .onAppear {
+            store.recheckPermissions()
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             store.recheckPermissions()
         }
     }
+}
 
-    @ViewBuilder
-    private func stateChip(_ state: PermissionState) -> some View {
+private struct PermissionStateChip: View {
+    let state: PermissionState
+
+    private var tint: Color {
         switch state {
-        case .confirmed:
-            SmartCareChip(text: state.label, tint: Color.cleanerSuccessText, fill: Color.cleanerSuccess)
-        case .notConfirmed:
-            SmartCareChip(text: state.label, tint: Color.cleanerWarningText, fill: Color.cleanerWarning)
+        case .confirmed: Color.cleanerSuccessText
+        case .partial: Color.accentColor
+        case .notConfirmed: Color.cleanerWarningText
         }
+    }
+
+    private var fill: Color {
+        switch state {
+        case .confirmed: Color.cleanerSuccess
+        case .partial: Color.accentColor
+        case .notConfirmed: Color.cleanerWarning
+        }
+    }
+
+    var body: some View {
+        SmartCareChip(text: state.label, tint: tint, fill: fill)
+    }
+}
+
+private struct PermissionFolderChip: View {
+    let status: FolderAccessStatus
+
+    private var tint: Color {
+        switch status {
+        case .allowed: Color.cleanerSuccessText
+        case .denied, .unknown: Color.cleanerWarningText
+        case .notPresent: Color.cleanerSecondaryText
+        }
+    }
+
+    private var fill: Color {
+        switch status {
+        case .allowed: Color.cleanerSuccess
+        case .denied, .unknown: Color.cleanerWarning
+        case .notPresent: Color.secondary
+        }
+    }
+
+    var body: some View {
+        SmartCareChip(text: status.label, tint: tint, fill: fill)
     }
 }

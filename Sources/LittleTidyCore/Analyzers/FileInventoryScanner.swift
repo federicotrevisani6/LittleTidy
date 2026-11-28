@@ -196,6 +196,10 @@ public final class FileInventoryScanner: @unchecked Sendable {
     }
 
     private func shouldSkipDirectory(_ url: URL, values: URLResourceValues, options: ScanOptions) -> Bool {
+        // Never walk Git internal object databases for duplicates or large files.
+        if url.lastPathComponent == ".git" {
+            return true
+        }
         if !options.includeHiddenFiles, values.isHidden == true || url.lastPathComponent.hasPrefix(".") {
             return true
         }

@@ -23,14 +23,7 @@ struct CleanupPlanView: View {
                 .sheet(isPresented: $showingCleanupConfirmation) {
                     CleanupConfirmationSheet(
                         store: store,
-                        message: cleanupConfirmationMessage,
-                        confirm: {
-                            showingCleanupConfirmation = false
-                            store.executeCleanup()
-                        },
-                        cancel: {
-                            showingCleanupConfirmation = false
-                        }
+                        message: cleanupConfirmationMessage
                     )
                     .frame(minWidth: 520)
                     .padding(22)
@@ -95,8 +88,7 @@ struct CleanupPlanView: View {
 private struct CleanupConfirmationSheet: View {
     @ObservedObject var store: ScanReviewStore
     let message: String
-    let confirm: () -> Void
-    let cancel: () -> Void
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let isPermanent = store.deletionMode.isPermanent
@@ -138,8 +130,11 @@ private struct CleanupConfirmationSheet: View {
 
             HStack {
                 Spacer()
-                Button("Cancel", action: cancel)
-                Button(role: .destructive, action: confirm) {
+                Button("Cancel") { dismiss() }
+                Button(role: .destructive) {
+                    dismiss()
+                    store.executeCleanup()
+                } label: {
                     Label(
                         isPermanent ? "Permanently Delete" : "Move to Trash",
                         systemImage: isPermanent ? "flame.fill" : "trash"

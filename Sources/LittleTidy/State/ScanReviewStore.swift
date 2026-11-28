@@ -18,6 +18,7 @@ final class ScanReviewStore: ObservableObject {
     @Published var scannedBytes: Int64 = 0
     @Published var skippedItems = 0
     @Published var permissionErrors = 0
+    @Published var fullDiskAccessSnapshot: FullDiskAccessSnapshot = .noneConfirmed()
     @Published var isFullDiskAccessGranted = false
     @Published var scanIssues: [ScanIssue] = []
     @Published var statusMessage = "Ready"
@@ -175,7 +176,7 @@ final class ScanReviewStore: ObservableObject {
         self.deletionMode = preferences.deletionMode
         self.cleanupHistory = cleanupHistoryStore.load()
         refreshXcodeRunningState()
-        refreshPermissionReadiness()
+        refreshPermissionReadiness(probeFullDiskAccess: true)
         updateTrashWatcherState()
         setupNotificationHandling()
         observeExternalPreferenceChanges()
@@ -262,9 +263,14 @@ final class ScanReviewStore: ObservableObject {
             $0.cleanupMechanism == .simctl
                 || $0.cleanupMechanism == .xcodeManaged
                 || $0.cleanupMechanism == .homebrewCleanup
+                || $0.cleanupMechanism == .homebrewAutoremove
                 || $0.recoverability == .irreversible
                 || $0.recoverability == .reinstallable
         }
+    }
+
+    var resettableSimulatorDevices: [DeveloperStorageItem] {
+        developerItems(for: .simulatorDevices).filter(\.canResetSimulator)
     }
 
     func developerItems(for category: DeveloperStorageCategory) -> [DeveloperStorageItem] {
@@ -350,6 +356,23 @@ final class ScanReviewStore: ObservableObject {
         }
     }
 
+    func resetSimulatorDevices(_ items: [DeveloperStorageItem]) {
+        let resettable = items.filter(\.canResetSimulator)
+        guard !resettable.isEmpty, !isCleaningDeveloperStorage else { return }
+        refreshXcodeRunningState()
+        isCleaningDeveloperStorage = true
+        developerCleanupResult = nil
+
+        Task { [weak self] in
+            let result = await DeveloperStorageCleanupExecutor().resetSimulatorDevices(items: resettable)
+            self?.developerCleanupResult = result
+            self?.snapshotReleaseResult = nil
+            self?.snapshotReleaseErrorMessage = nil
+            self?.isCleaningDeveloperStorage = false
+            self?.refreshDeveloperStorage()
+        }
+    }
+
     /// Space the last cleanup removed that a local snapshot still holds,
     /// including Trash contents, which only count once the Trash is emptied.
     /// Offered only after a cleanup: releasing earlier would thin snapshots
@@ -407,11 +430,11 @@ final class ScanReviewStore: ObservableObject {
             trashWatcher.start { [weak self] event in
                 Task { @MainActor [weak self] in
                     guard let self else { return }
+                    guard event.totalLeftoverBytes > 0 else { return }
                     self.pendingUninstallEvent = event
                     AppUninstallNotificationManager.shared.postNotification(for: event)
                 }
             }
-            AppUninstallNotificationManager.shared.requestAuthorizationIfNeeded()
         } else {
             trashWatcher.stop()
         }
@@ -1425,55 +1448,80 @@ final class ScanReviewStore: ObservableObject {
         isScanning = true
         scanDidFail = false
         statusMessage = "Scanning approved folders"
-        selectedSection = .smartCare
 
         scanTask = Task { [weak self] in
             guard let self else { return }
-            let scanner = FileInventoryScanner()
-            let scopedAccess = SecurityScopedFolderAccess(urls: roots + appRoots)
-            var records: [FileRecord] = []
 
             do {
-                _ = scopedAccess
-                for try await event in scanner.scan(request: ScanRequest(roots: roots, options: options)) {
-                    try Task.checkCancellation()
+                // Run file enumeration off the MainActor so indexing tens of thousands of files
+                // never stalls the UI with per-file actor hops.
+                let scanOutput = try await Task.detached(priority: .userInitiated) {
+                    let scanner = FileInventoryScanner()
+                    let scopedAccess = SecurityScopedFolderAccess(urls: roots + appRoots)
+                    defer { _ = scopedAccess }
 
-                    switch event {
-                    case .started:
-                        self.scanPhase = "Indexing files"
-                        self.statusMessage = "Indexing files"
-                    case .rootStarted(let url, let index, let total):
-                        self.scanPhase = "Indexing files"
-                        self.currentScanLocation = url.path(percentEncoded: false)
-                        self.currentRootIndex = index
-                        self.rootCount = total
-                        // Indeterminate during indexing: the true total file count
-                        // is unknown, so root position is shown as text ("X of Y")
-                        // rather than as a misleading determinate bar.
-                        self.progress = 0
-                    case .indexedFile(let record):
-                        records.append(record)
-                    case .skipped(let url, let reason):
-                        self.skippedItems += 1
-                        self.recordScanIssue(kind: .skipped, url: url, message: reason)
-                    case .permissionDenied(let url, let error):
-                        self.permissionErrors += 1
-                        self.recordScanIssue(kind: .permissionDenied, url: url, message: error.localizedDescription)
-                    case .progress(let progress):
-                        self.applyScanProgress(progress)
-                    case .completed(let summary):
-                        self.scannedFiles = summary.scannedFiles
-                        self.scannedBytes = summary.scannedBytes
-                        self.skippedItems = summary.skippedItems
-                        self.permissionErrors = summary.permissionErrors
-                        self.scanPhase = "Analyzing results"
-                        self.currentScanLocation = nil
-                        self.progress = 0.9
-                        self.statusMessage = "Analyzing files"
-                        self.refreshPermissionReadiness()
+                    var records: [FileRecord] = []
+                    var summary = ScanSummary(scannedFiles: 0, scannedBytes: 0, skippedItems: 0, permissionErrors: 0)
+                    var issues: [ScanIssue] = []
+                    var lastProgressUpdate = Date.distantPast
+
+                    for try await event in scanner.scan(request: ScanRequest(roots: roots, options: options)) {
+                        try Task.checkCancellation()
+
+                        switch event {
+                        case .started:
+                            await MainActor.run { [weak self] in
+                                self?.scanPhase = "Indexing files"
+                                self?.statusMessage = "Indexing files"
+                            }
+                        case .rootStarted(let url, let index, let total):
+                            await MainActor.run { [weak self] in
+                                self?.scanPhase = "Indexing files"
+                                self?.currentScanLocation = url.path(percentEncoded: false)
+                                self?.currentRootIndex = index
+                                self?.rootCount = total
+                                self?.progress = 0
+                            }
+                        case .indexedFile(let record):
+                            records.append(record)
+                        case .skipped(let url, let reason):
+                            if issues.count < 100 {
+                                issues.append(ScanIssue(kind: .skipped, url: url, message: reason))
+                            }
+                        case .permissionDenied(let url, let error):
+                            if issues.count < 100 {
+                                issues.append(ScanIssue(kind: .permissionDenied, url: url, message: error.localizedDescription))
+                            }
+                        case .progress(let progress):
+                            let now = Date()
+                            if now.timeIntervalSince(lastProgressUpdate) >= 0.15 {
+                                lastProgressUpdate = now
+                                await MainActor.run { [weak self] in
+                                    self?.applyScanProgress(progress)
+                                }
+                            }
+                        case .completed(let completedSummary):
+                            summary = completedSummary
+                        }
                     }
-                }
 
+                    return (records: records, summary: summary, issues: issues)
+                }.value
+
+                try Task.checkCancellation()
+
+                self.scannedFiles = scanOutput.summary.scannedFiles
+                self.scannedBytes = scanOutput.summary.scannedBytes
+                self.skippedItems = scanOutput.summary.skippedItems
+                self.permissionErrors = scanOutput.summary.permissionErrors
+                self.scanIssues = scanOutput.issues
+                self.scanPhase = "Analyzing results"
+                self.currentScanLocation = nil
+                self.progress = 0.9
+                self.statusMessage = "Analyzing files"
+                self.refreshPermissionReadiness()
+
+                let records = scanOutput.records
                 let analysisTask = Task.detached(priority: .userInitiated) {
                     try await CleanupAnalysis().analyze(files: records, options: options, appRoots: appRoots, scanRoots: roots)
                 }
@@ -1554,8 +1602,11 @@ final class ScanReviewStore: ObservableObject {
         return warnings
     }
 
-    func refreshPermissionReadiness() {
-        isFullDiskAccessGranted = FullDiskAccess.isGranted
+    func refreshPermissionReadiness(probeFullDiskAccess: Bool = false) {
+        if probeFullDiskAccess {
+            fullDiskAccessSnapshot = FullDiskAccess.probe()
+        }
+        isFullDiskAccessGranted = fullDiskAccessSnapshot.hasFullAccess
         var items: [PermissionReadinessItem] = []
         var rootIssues = rootReadinessIssues(for: scanRoots, label: "File root")
         rootIssues += rootReadinessIssues(for: appRoots, label: "App root")
@@ -1580,27 +1631,40 @@ final class ScanReviewStore: ObservableObject {
             items.append(contentsOf: rootIssues.prefix(6))
         }
 
-        if isFullDiskAccessGranted {
+        switch fullDiskAccessSnapshot.coverage {
+        case .full:
             items.append(PermissionReadinessItem(
                 title: "Full Disk Access: Granted",
-                detail: "LittleTidy can inspect system caches, containers, and developer toolchains without restrictions.",
+                detail: "LittleTidy can inspect all protected locations it uses without restrictions.",
                 severity: .ready,
                 url: nil
             ))
-        } else if includeSystemFolders || permissionErrors > 0 {
+        case .partial(let allowedCount, let totalChecked):
+            let deniedNames = fullDiskAccessSnapshot.deniedProtectedAreas.map(\.title).joined(separator: ", ")
             items.append(PermissionReadinessItem(
-                title: "Full Disk Access: Required for System Scan",
-                detail: "Protected system locations and ~/Library/Containers require Full Disk Access in Privacy & Security.",
-                severity: .warning,
-                url: nil
-            ))
-        } else {
-            items.append(PermissionReadinessItem(
-                title: "Full Disk Access: Not Granted (Optional)",
-                detail: "Folder-based scans work with selected folders. Grant Full Disk Access in Privacy & Security for broader system cache coverage.",
+                title: "Full Disk Access: Partial (\(allowedCount) of \(totalChecked) folders)",
+                detail: deniedNames.isEmpty
+                    ? "Some protected folders are accessible while others remain restricted."
+                    : "Still restricted: \(deniedNames). On macOS 27.3+, you can grant access only to the folders you want.",
                 severity: .advisory,
                 url: nil
             ))
+        case .none:
+            if includeSystemFolders || permissionErrors > 0 {
+                items.append(PermissionReadinessItem(
+                    title: "Full Disk Access: Required for Protected Areas",
+                    detail: "Protected locations such as Trash, backups, and Mail downloads require Full Disk Access (or per-folder access on macOS 27.3+).",
+                    severity: .warning,
+                    url: nil
+                ))
+            } else {
+                items.append(PermissionReadinessItem(
+                    title: "Full Disk Access: Not Granted (Optional)",
+                    detail: "Folder-based scans work with selected folders. Grant Full Disk Access (or per-folder access on macOS 27.3+) to unlock Trash, backups, and Mail attachments.",
+                    severity: .advisory,
+                    url: nil
+                ))
+            }
         }
 
         permissionReadinessItems = items
@@ -1854,6 +1918,48 @@ final class ScanReviewStore: ObservableObject {
         return movedItems + skippedItems + failedItems
     }
 
+    @Published var isLoadingApplications = false
+
+    /// Quickly scans installed non-system applications so the Applications section
+    /// works immediately without waiting for a full multi-folder file index.
+    func refreshApplicationsIfNeeded(force: Bool = false) {
+        guard !isScanning, !isLoadingApplications else { return }
+        if !force && !items(for: .unusedApp).isEmpty { return }
+        let roots = appRoots
+        isLoadingApplications = true
+        Task { [weak self] in
+            let classified = await Task.detached(priority: .userInitiated) {
+                let analyzer = AppUsageAnalyzer()
+                return analyzer.classify(analyzer.scanApplications(in: roots))
+            }.value
+            guard let self else { return }
+            let appReviewItems = classified.map(Self.appReviewItem(for:))
+            self.items.removeAll { $0.category == .unusedApp }
+            self.items.append(contentsOf: appReviewItems)
+            self.isLoadingApplications = false
+        }
+    }
+
+    private static func appReviewItem(for classified: ClassifiedAppUsage) -> ReviewItem {
+        ReviewItem(
+            category: .unusedApp,
+            title: classified.record.displayName,
+            detail: appDetail(for: classified),
+            location: classified.record.appURL.deletingLastPathComponent().path(percentEncoded: false),
+            bytes: classified.record.appSizeBytes,
+            confidence: classified.record.confidence,
+            reason: classified.reason,
+            plannedURLs: [classified.record.appURL],
+            contentHash: nil,
+            bundleIdentifier: classified.record.bundleIdentifier,
+            lastOpenedDate: classified.record.lastOpenedDate,
+            installDate: classified.record.installDate,
+            duplicateCopies: [],
+            relatedData: classified.record.relatedData,
+            isSelected: false
+        )
+    }
+
     private static func reviewItems(from result: CleanupAnalysisResult) -> [ReviewItem] {
         let duplicateItems = result.duplicateGroups.map { group in
             let removableFiles = group.files.filter { $0.id != group.recommendedKeep?.id }
@@ -1902,25 +2008,7 @@ final class ScanReviewStore: ObservableObject {
             )
         }
 
-        let appItems = result.unusedApps.map { classified in
-            ReviewItem(
-                category: .unusedApp,
-                title: classified.record.displayName,
-                detail: appDetail(for: classified),
-                location: classified.record.appURL.deletingLastPathComponent().path(percentEncoded: false),
-                bytes: classified.record.appSizeBytes,
-                confidence: classified.record.confidence,
-                reason: classified.reason,
-                plannedURLs: [classified.record.appURL],
-                contentHash: nil,
-                bundleIdentifier: classified.record.bundleIdentifier,
-                lastOpenedDate: classified.record.lastOpenedDate,
-                installDate: classified.record.installDate,
-                duplicateCopies: [],
-                relatedData: classified.record.relatedData,
-                isSelected: false
-            )
-        }
+        let appItems = result.installedApps.map(Self.appReviewItem(for:))
 
         let cacheItems = result.caches.map { candidate in
             ReviewItem(

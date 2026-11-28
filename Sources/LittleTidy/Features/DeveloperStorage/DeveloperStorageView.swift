@@ -6,6 +6,9 @@ struct DeveloperStorageView: View {
     @ObservedObject var store: ScanReviewStore
     @State private var showingCleanupConfirmation = false
     @State private var showingSnapshotReleaseConfirmation = false
+    @State private var pendingSimulatorResetItems: [DeveloperStorageItem] = []
+    @State private var showingSimulatorResetConfirmation = false
+    @State private var showingHomebrewPackages = false
 
     var body: some View {
         ScrollView {
@@ -13,7 +16,8 @@ struct DeveloperStorageView: View {
                 DeveloperStorageHeader(
                     isScanning: store.isScanningDeveloperStorage,
                     totalBytes: store.totalDeveloperBytes,
-                    refresh: store.refreshDeveloperStorage
+                    refresh: store.refreshDeveloperStorage,
+                    openHomebrewPackages: { showingHomebrewPackages = true }
                 )
 
                 if let error = store.developerStorageErrorMessage {
@@ -77,9 +81,11 @@ struct DeveloperStorageView: View {
                             DeveloperStorageCategorySection(
                                 category: category,
                                 items: items,
-                                selectedIDs: store.selectedDeveloperStorageItemIDs,
-                                canSelect: store.canSelectDeveloperStorageItem,
-                                setSelection: store.setDeveloperStorageItemSelection
+                                store: store,
+                                onResetSimulators: { devices in
+                                    pendingSimulatorResetItems = devices
+                                    showingSimulatorResetConfirmation = !devices.isEmpty
+                                }
                             )
                         }
                     }
@@ -115,6 +121,25 @@ struct DeveloperStorageView: View {
         } message: {
             Text(snapshotReleaseMessage)
         }
+        .confirmationDialog(
+            simulatorResetConfirmationTitle,
+            isPresented: $showingSimulatorResetConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Reset Content & Settings", role: .destructive) {
+                let items = pendingSimulatorResetItems
+                pendingSimulatorResetItems = []
+                store.resetSimulatorDevices(items)
+            }
+            Button("Cancel", role: .cancel) {
+                pendingSimulatorResetItems = []
+            }
+        } message: {
+            Text(simulatorResetConfirmationMessage)
+        }
+        .sheet(isPresented: $showingHomebrewPackages) {
+            HomebrewPackagesSheet(onDidMutate: store.refreshDeveloperStorage)
+        }
         .onAppear(perform: store.refreshXcodeRunningState)
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { _ in
             store.refreshXcodeRunningState()
@@ -136,6 +161,23 @@ struct DeveloperStorageView: View {
     private var cleanupConfirmationButton: String {
         if store.deletionMode == .permanentDelete { return "Delete Permanently" }
         return store.selectedDeveloperStorageHasIrreversibleOperations ? "Clean Selected" : "Move to Trash"
+    }
+
+    private var simulatorResetConfirmationTitle: String {
+        if pendingSimulatorResetItems.count == 1, let device = pendingSimulatorResetItems.first {
+            return "Reset \(device.name)? This cannot be undone."
+        }
+        return "Reset \(pendingSimulatorResetItems.count) shut-down simulators? This cannot be undone."
+    }
+
+    private var simulatorResetConfirmationMessage: String {
+        let bytes = pendingSimulatorResetItems.reduce(Int64(0)) { $0 + $1.bytes }
+        let formatted = ByteCountFormatter.cleanerString(from: bytes)
+        let scope = pendingSimulatorResetItems.count == 1
+            ? "Runs simctl erase on this simulator (currently \(formatted))."
+            : "Runs simctl erase on \(pendingSimulatorResetItems.count) shut-down simulators (currently \(formatted) total)."
+        let xcodeNote = store.isXcodeRunning ? " Simulators currently open or booted are skipped." : ""
+        return "\(scope) The simulator device and runtime stay intact, while installed apps, app data, and settings inside it are permanently wiped.\(xcodeNote)"
     }
 
     private var snapshotReleaseMessage: String {
@@ -173,6 +215,7 @@ private struct DeveloperStorageHeader: View {
     let isScanning: Bool
     let totalBytes: Int64
     let refresh: () -> Void
+    let openHomebrewPackages: () -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
@@ -188,11 +231,17 @@ private struct DeveloperStorageHeader: View {
             VStack(alignment: .trailing, spacing: 6) {
                 Text(ByteCountFormatter.cleanerString(from: totalBytes))
                     .font(.title3.weight(.bold).monospacedDigit())
-                Button(action: refresh) {
-                    Label(isScanning ? "Scanning…" : "Rescan", systemImage: "arrow.clockwise")
+                HStack(spacing: 8) {
+                    Button(action: openHomebrewPackages) {
+                        Label("Homebrew Packages…", systemImage: "shippingbox")
+                    }
+                    .controlSize(.small)
+                    Button(action: refresh) {
+                        Label(isScanning ? "Scanning…" : "Rescan", systemImage: "arrow.clockwise")
+                    }
+                    .disabled(isScanning)
+                    .controlSize(.small)
                 }
-                .disabled(isScanning)
-                .controlSize(.small)
             }
         }
         .padding(16)
@@ -272,28 +321,41 @@ private struct DeveloperStorageMetric: View {
 private struct DeveloperStorageCategorySection: View {
     let category: DeveloperStorageCategory
     let items: [DeveloperStorageItem]
-    let selectedIDs: Set<String>
-    let canSelect: (DeveloperStorageItem) -> Bool
-    let setSelection: (DeveloperStorageItem, Bool) -> Void
+    @ObservedObject var store: ScanReviewStore
+    let onResetSimulators: ([DeveloperStorageItem]) -> Void
+
+    private var resettableSimulators: [DeveloperStorageItem] {
+        guard category == .simulatorDevices else { return [] }
+        return items.filter(\.canResetSimulator)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            HStack(spacing: 12) {
                 Text(category.displayName)
                     .font(.title3.weight(.semibold))
                 Spacer()
+                if resettableSimulators.count > 1 {
+                    Button {
+                        onResetSimulators(resettableSimulators)
+                    } label: {
+                        Label("Reset All Shutdown…", systemImage: "arrow.counterclockwise")
+                    }
+                    .controlSize(.small)
+                    .disabled(store.isCleaningDeveloperStorage)
+                    .help("Erase content and settings on all shut-down simulators with simctl erase while keeping the devices.")
+                }
                 Text(ByteCountFormatter.cleanerString(from: items.reduce(0) { $0 + $1.bytes }))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
             }
 
             VStack(spacing: 0) {
-                ForEach(items) { item in
+                ForEach(items, id: \.rowID) { item in
                     DeveloperStorageItemRow(
                         item: item,
-                        isSelected: selectedIDs.contains(item.id),
-                        isSelectable: canSelect(item),
-                        setSelection: { setSelection(item, $0) }
+                        store: store,
+                        onResetSimulators: onResetSimulators
                     )
                     if item.id != items.last?.id {
                         Divider().padding(.leading, 46)
@@ -307,16 +369,27 @@ private struct DeveloperStorageCategorySection: View {
 
 private struct DeveloperStorageItemRow: View {
     let item: DeveloperStorageItem
-    let isSelected: Bool
-    let isSelectable: Bool
-    let setSelection: (Bool) -> Void
+    @ObservedObject var store: ScanReviewStore
+    let onResetSimulators: ([DeveloperStorageItem]) -> Void
+
+    private var isSelected: Bool {
+        store.selectedDeveloperStorageItemIDs.contains(item.id)
+    }
+
+    private var isSelectable: Bool {
+        store.canSelectDeveloperStorageItem(item)
+    }
+
+    private var isBusy: Bool {
+        store.isCleaningDeveloperStorage
+    }
 
     var body: some View {
         HStack(spacing: 12) {
             if isSelectable {
                 Toggle("Select \(item.name)", isOn: Binding(
                     get: { isSelected },
-                    set: { newValue in setSelection(newValue) }
+                    set: { newValue in store.setDeveloperStorageItemSelection(item, isSelected: newValue) }
                 ))
                 .labelsHidden()
                 .toggleStyle(.checkbox)
@@ -373,6 +446,18 @@ private struct DeveloperStorageItemRow: View {
                 }
             }
             .frame(minWidth: 76, alignment: .trailing)
+
+            if item.canResetSimulator {
+                Button {
+                    onResetSimulators([item])
+                } label: {
+                    Label("Reset", systemImage: "arrow.counterclockwise")
+                }
+                .controlSize(.small)
+                .disabled(isBusy)
+                .help("Erase content and settings with simctl erase while keeping this simulator device")
+                .accessibilityLabel("Reset \(item.name)")
+            }
 
             if let url = item.url, FileManager.default.fileExists(atPath: url.path) {
                 Button {
@@ -611,7 +696,7 @@ private struct DeveloperStorageCleanupResultBanner: View {
             if !result.unresolvedItems.isEmpty {
                 DisclosureGroup("Why \(result.unresolvedItems.count == 1 ? "1 item was" : "\(result.unresolvedItems.count) items were") not removed") {
                     VStack(alignment: .leading, spacing: 8) {
-                        ForEach(result.unresolvedItems, id: \.itemID) { item in
+                        ForEach(result.unresolvedItems, id: \.rowID) { item in
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 Image(systemName: item.status == .failed ? "xmark.octagon.fill" : "forward.fill")
                                     .foregroundStyle(item.status == .failed ? Color.cleanerDanger : Color.cleanerWarning)
@@ -687,7 +772,7 @@ private struct DeveloperStorageAccessIssues: View {
     var body: some View {
         DisclosureGroup {
             VStack(alignment: .leading, spacing: 8) {
-                ForEach(issues) { issue in
+                ForEach(issues, id: \.rowID) { issue in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(issue.path)
                             .font(.caption.monospaced())

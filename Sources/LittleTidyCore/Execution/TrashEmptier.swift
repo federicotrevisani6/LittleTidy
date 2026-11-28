@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 
 public struct TrashEmptyItem: Equatable, Sendable, Identifiable {
+    public let rowID: UUID
     public var id: String { url.path }
     public let url: URL
     public let bytes: Int64
@@ -9,6 +10,7 @@ public struct TrashEmptyItem: Equatable, Sendable, Identifiable {
     public let isFromLastCleanup: Bool
 
     public init(url: URL, bytes: Int64, isFromLastCleanup: Bool) {
+        self.rowID = StableRowID.uuid(for: url.path)
         self.url = url
         self.bytes = bytes
         self.isFromLastCleanup = isFromLastCleanup

@@ -12,7 +12,7 @@ extension DeveloperStorageItem {
             return category == .simulatorDevices || category == .xctestDevices
         case .xcodeManaged:
             return category == .simulatorRuntimes && recommendation == .review
-        case .homebrewCleanup:
+        case .homebrewCleanup, .homebrewAutoremove:
             return true
         case .manual, .unsupported:
             return false
@@ -25,6 +25,7 @@ extension DeveloperStorageItem {
         cleanupMechanism == .simctl
             || cleanupMechanism == .xcodeManaged
             || cleanupMechanism == .homebrewCleanup
+            || cleanupMechanism == .homebrewAutoremove
             || recoverability == .irreversible
             || recoverability == .reinstallable
     }
@@ -43,11 +44,20 @@ public struct SmartCareCleanPlan: Equatable, Sendable {
     }
 
     public struct Skipped: Equatable, Sendable, Identifiable {
+        public let rowID: UUID
         public var id: String { itemID }
         public let itemID: String
         public let name: String
         public let reason: String
         public let bytes: Int64
+
+        public init(itemID: String, name: String, reason: String, bytes: Int64) {
+            self.rowID = StableRowID.uuid(for: itemID)
+            self.itemID = itemID
+            self.name = name
+            self.reason = reason
+            self.bytes = bytes
+        }
     }
 
     /// Items to hand to the cleanup executor, in display order.

@@ -12,6 +12,7 @@ final class SystemCareStore {
     var snapshots = "Not checked yet."
     var spotlight = "Not checked yet."
     var isScanning = false
+    var isRefreshingQuickStatus = false
     var isPerformingMaintenance = false
     var message: String?
     var assessment: String?
@@ -33,7 +34,7 @@ final class SystemCareStore {
                 let capacity = try URL(fileURLWithPath: "/System/Volumes/Data").resourceValues(forKeys: [.volumeTotalCapacityKey, .volumeAvailableCapacityKey])
                 totalBytes = Int64(capacity.volumeTotalCapacity ?? 0)
                 freeBytes = Int64(capacity.volumeAvailableCapacity ?? 0)
-                checks = try await analyzer.protection()
+                checks = try await analyzer.protection() + [await analyzer.xprotectCheck()]
                 startup = await analyzer.startupEntries()
                 do { snapshots = try await analyzer.localSnapshots() } catch { snapshots = error.localizedDescription }
                 do { spotlight = try await analyzer.spotlightStatus() } catch { spotlight = error.localizedDescription }
@@ -57,6 +58,40 @@ final class SystemCareStore {
             catch { message = error.localizedDescription }
         }
     }
+    /// Fast (< 0.5s) read-only check of macOS built-in security posture without running a disk scan.
+    func refreshProtection() {
+        guard !isRefreshingQuickStatus else { return }
+        isRefreshingQuickStatus = true
+        Task {
+            defer { isRefreshingQuickStatus = false }
+            do {
+                let core = try await analyzer.protection()
+                let xprotect = await analyzer.xprotectCheck()
+                checks = core + [xprotect]
+            } catch is CancellationError {
+            } catch {
+                message = error.localizedDescription
+            }
+        }
+    }
+
+    /// Fast (< 0.5s) read-only status refresh for Spotlight, Time Machine snapshots, and launchd items.
+    func refreshMaintenanceStatus() {
+        guard !isRefreshingQuickStatus else { return }
+        isRefreshingQuickStatus = true
+        Task {
+            defer { isRefreshingQuickStatus = false }
+            startup = await analyzer.startupEntries()
+            do { snapshots = try await analyzer.localSnapshots() } catch { snapshots = error.localizedDescription }
+            do {
+                let raw = try await analyzer.spotlightStatus().trimmingCharacters(in: .whitespacesAndNewlines)
+                spotlight = raw.isEmpty ? "Spotlight status unavailable." : raw
+            } catch {
+                spotlight = error.localizedDescription
+            }
+        }
+    }
+
     func refreshHelperStatus() { helperStatus = admin.status; helperPayloadAvailable = admin.payloadAvailable }
     func enableAdministratorAccess() {
         do { try admin.register(); refreshHelperStatus(); if helperStatus == .requiresApproval { admin.openApprovalSettings() } }

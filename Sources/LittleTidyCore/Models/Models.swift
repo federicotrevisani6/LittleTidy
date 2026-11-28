@@ -122,14 +122,29 @@ public struct LargeFileCandidate: Codable, Sendable {
 /// A file or folder belonging to an app, located conservatively by exact
 /// bundle identifier. Surfaced for "deep uninstall" and always Trash-only.
 public struct RelatedAppData: Codable, Sendable, Hashable {
+    public let rowID: UUID
     public let url: URL
     public let sizeBytes: Int64
     public let kind: String
 
+    private enum CodingKeys: String, CodingKey {
+        case url, sizeBytes, kind
+    }
+
     public init(url: URL, sizeBytes: Int64, kind: String) {
+        self.rowID = StableRowID.uuid(for: url.path)
         self.url = url
         self.sizeBytes = sizeBytes
         self.kind = kind
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let url = try container.decode(URL.self, forKey: .url)
+        self.rowID = StableRowID.uuid(for: url.path)
+        self.url = url
+        self.sizeBytes = try container.decode(Int64.self, forKey: .sizeBytes)
+        self.kind = try container.decode(String.self, forKey: .kind)
     }
 }
 

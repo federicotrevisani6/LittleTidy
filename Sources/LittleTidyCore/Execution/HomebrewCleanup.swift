@@ -13,6 +13,8 @@ public enum HomebrewCleanup {
     /// cache age. Pinned formulae are always kept by Homebrew.
     public static let dryRunArguments = ["cleanup", "--dry-run", "-s", "--prune=all"]
     public static let cleanupArguments = ["cleanup", "-s", "--prune=all"]
+    public static let autoremoveDryRunArguments = ["autoremove", "--dry-run"]
+    public static let autoremoveArguments = ["autoremove"]
 
     public static var environment: [String: String] {
         ProcessInfo.processInfo.environment.merging([
@@ -25,6 +27,37 @@ public enum HomebrewCleanup {
 
     public static func isKnownExecutable(_ path: String) -> Bool {
         knownExecutables.contains { $0.path == path }
+    }
+
+    /// The Homebrew Cellar directory belonging to a `brew` binary
+    /// (e.g. `/opt/homebrew/bin/brew` -> `/opt/homebrew/Cellar`).
+    public static func cellarDirectory(forExecutable brew: URL) -> URL {
+        brew.deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Cellar", isDirectory: true)
+    }
+
+    /// Parses `brew autoremove --dry-run` output, returning the unneeded formula names.
+    public static func parseAutoremoveFormulae(_ output: Data) -> [String] {
+        let text = String(decoding: output, as: UTF8.self)
+        var collecting = false
+        var formulae: [String] = []
+        for rawLine in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.hasPrefix("==>") {
+                if line.localizedCaseInsensitiveContains("Would autoremove") {
+                    collecting = true
+                } else if collecting {
+                    break
+                }
+                continue
+            }
+            guard collecting, !line.isEmpty else { continue }
+            // Ignore explanatory lines or warnings; formula names never contain spaces.
+            guard !line.contains(where: \.isWhitespace) else { continue }
+            formulae.append(line)
+        }
+        return formulae
     }
 
     /// Parses Homebrew's summary line, for example

@@ -17,7 +17,7 @@ public enum PermissionKind: String, CaseIterable, Identifiable, Sendable {
     public var unlocks: String {
         switch self {
         case .fullDiskAccess:
-            "Lets LittleTidy read the Trash, iPhone and iPad backups and Mail attachments. Without it those cards say \"Needs access\" and nothing else changes."
+            "Lets LittleTidy read the Trash, iPhone and iPad backups, and Mail attachments. On macOS 27.3+, you can grant access only to the specific folders you want; anything else stays untouched and shows \"Needs access\"."
         }
     }
 
@@ -34,44 +34,82 @@ public enum PermissionKind: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// "Allowed" is shown only when a probe confirmed it. A failed or ambiguous
-/// probe is "not confirmed", never a claim that access is missing or granted.
-public enum PermissionState: String, Sendable {
+/// "Allowed" is shown only when probes confirmed every present protected area.
+/// "Partial access" reflects macOS 27.3 per-folder grants where some areas are
+/// readable and others are still restricted.
+public enum PermissionState: String, Sendable, Equatable {
     case confirmed
+    case partial
     case notConfirmed
 
     public var label: String {
         switch self {
         case .confirmed: "Allowed"
+        case .partial: "Partial access"
         case .notConfirmed: "Not confirmed"
         }
     }
 }
 
 public struct PermissionItem: Identifiable, Equatable, Sendable {
-    public var id: String { kind.rawValue }
+    public var id: PermissionKind { kind }
     public let kind: PermissionKind
     public let state: PermissionState
+    public let areaStatuses: [ProtectedAreaStatus]
+    public let missingCards: [SmartCareCardID]
+
+    public init(
+        kind: PermissionKind,
+        state: PermissionState,
+        areaStatuses: [ProtectedAreaStatus] = [],
+        missingCards: [SmartCareCardID]? = nil
+    ) {
+        self.kind = kind
+        self.state = state
+        self.areaStatuses = areaStatuses
+        if let missingCards {
+            self.missingCards = missingCards
+        } else {
+            self.missingCards = state == .confirmed ? [] : kind.affectedCards
+        }
+    }
 }
 
 public enum PermissionGuide {
     public static func items(fullDiskAccessConfirmed: Bool) -> [PermissionItem] {
+        let snapshot = fullDiskAccessConfirmed
+            ? FullDiskAccessSnapshot.allConfirmed()
+            : FullDiskAccessSnapshot.noneConfirmed()
+        return items(from: snapshot)
+    }
+
+    public static func items(from snapshot: FullDiskAccessSnapshot) -> [PermissionItem] {
         PermissionKind.allCases.map { kind in
             switch kind {
             case .fullDiskAccess:
-                PermissionItem(kind: kind, state: fullDiskAccessConfirmed ? .confirmed : .notConfirmed)
+                let state: PermissionState = switch snapshot.coverage {
+                case .full: .confirmed
+                case .partial: .partial
+                case .none: .notConfirmed
+                }
+                return PermissionItem(
+                    kind: kind,
+                    state: state,
+                    areaStatuses: snapshot.areaStatuses.filter { $0.area.requiresFullDiskAccess },
+                    missingCards: snapshot.affectedCards
+                )
             }
         }
     }
 
     /// Whether the first-launch guide should appear: something is not
-    /// confirmed and the person has not chosen "Not now" before.
+    /// fully confirmed and the person has not chosen "Not now" before.
     public static func shouldPresent(items: [PermissionItem], dismissedBefore: Bool) -> Bool {
-        !dismissedBefore && items.contains { $0.state == .notConfirmed }
+        !dismissedBefore && items.contains { $0.state != .confirmed }
     }
 
     /// The cards that stay in "Needs access" because of what is not confirmed.
     public static func affectedCards(in items: [PermissionItem]) -> [SmartCareCardID] {
-        items.filter { $0.state == .notConfirmed }.flatMap { $0.kind.affectedCards }
+        items.flatMap(\.missingCards)
     }
 }

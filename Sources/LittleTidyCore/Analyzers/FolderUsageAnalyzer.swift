@@ -3,6 +3,7 @@ import Foundation
 /// Aggregate disk usage of a folder, derived from the files already indexed by
 /// the scan (no extra filesystem traversal).
 public struct FolderUsage: Codable, Sendable, Hashable, Identifiable {
+    public let rowID: UUID
     public let url: URL
     public let name: String
     public let bytes: Int64
@@ -10,11 +11,26 @@ public struct FolderUsage: Codable, Sendable, Hashable, Identifiable {
 
     public var id: URL { url }
 
+    private enum CodingKeys: String, CodingKey {
+        case url, name, bytes, fileCount
+    }
+
     public init(url: URL, name: String, bytes: Int64, fileCount: Int) {
+        self.rowID = StableRowID.uuid(for: url.path)
         self.url = url
         self.name = name
         self.bytes = bytes
         self.fileCount = fileCount
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let url = try container.decode(URL.self, forKey: .url)
+        self.rowID = StableRowID.uuid(for: url.path)
+        self.url = url
+        self.name = try container.decode(String.self, forKey: .name)
+        self.bytes = try container.decode(Int64.self, forKey: .bytes)
+        self.fileCount = try container.decode(Int.self, forKey: .fileCount)
     }
 }
 

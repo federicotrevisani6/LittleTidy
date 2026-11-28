@@ -12,10 +12,18 @@ public struct CleanupSummary: Equatable, Sendable {
     }
 
     public struct Problem: Equatable, Sendable, Identifiable {
+        public let rowID: UUID
         public var id: String { itemID }
         public let itemID: String
         public let name: String
         public let reason: String
+
+        public init(itemID: String, name: String, reason: String) {
+            self.rowID = StableRowID.uuid(for: itemID)
+            self.itemID = itemID
+            self.name = name
+            self.reason = reason
+        }
     }
 
     /// Removed for good (simctl, brew, and so on) and not held by a snapshot.

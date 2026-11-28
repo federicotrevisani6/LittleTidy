@@ -21,6 +21,7 @@ public enum EverydaySpaceKind: String, CaseIterable, Identifiable, Sendable {
 }
 
 public struct EverydaySpaceItem: Identifiable, Equatable, Sendable {
+    public let rowID: UUID
     public var id: String { url.path }
     public let kind: EverydaySpaceKind
     public let name: String
@@ -51,6 +52,7 @@ public struct EverydaySpaceItem: Identifiable, Equatable, Sendable {
         warning: String? = nil,
         bundleID: String? = nil
     ) {
+        self.rowID = StableRowID.uuid(for: url.path)
         self.kind = kind
         self.name = name
         self.detail = detail

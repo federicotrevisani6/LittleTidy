@@ -113,9 +113,49 @@ public actor SystemCareAnalyzer {
         let result = try await runner.run(executable: URL(fileURLWithPath: "/usr/sbin/spctl"), arguments: ["--assess", "--type", "execute", "--verbose=2", url.path])
         return "Accepted by Gatekeeper. " + String(decoding: result.standardError, as: UTF8.self)
     }
+    public func xprotectCheck(
+        bundleURL: URL = URL(fileURLWithPath: "/Library/Apple/System/Library/CoreServices/XProtect.bundle")
+    ) -> ProtectionCheck {
+        let infoURL = bundleURL.appendingPathComponent("Contents/Info.plist")
+        let settings = "x-apple.systempreferences:com.apple.Software-Update-Settings.extension"
+        guard let data = try? Data(contentsOf: infoURL),
+              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let version = plist["CFBundleShortVersionString"] as? String, !version.isEmpty else {
+            return ProtectionCheck(
+                id: "xprotect",
+                name: "XProtect Malware Definitions",
+                state: .unknown,
+                detail: "Could not read Apple's XProtect bundle version.",
+                settingsURL: settings
+            )
+        }
+        let updated = (try? FileManager.default.attributesOfItem(atPath: infoURL.path)[.modificationDate] as? Date)
+            .map { " · updated \($0.formatted(date: .abbreviated, time: .omitted))" } ?? ""
+        return ProtectionCheck(
+            id: "xprotect",
+            name: "XProtect Malware Definitions",
+            state: .enabled,
+            detail: "Apple built-in signatures version \(version)\(updated).",
+            settingsURL: settings
+        )
+    }
+
+    public static func formatLocalSnapshotsSummary(_ rawOutput: String) -> String {
+        let snapshots = rawOutput
+            .split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { $0.hasPrefix("com.apple.TimeMachine.") }
+        guard !snapshots.isEmpty else {
+            return "No Time Machine local snapshots stored on this volume right now."
+        }
+        let latest = snapshots.last ?? ""
+        let countLabel = snapshots.count == 1 ? "1 local snapshot" : "\(snapshots.count) local snapshots"
+        return "\(countLabel) stored (latest: \(latest)). macOS reclaims them automatically when disk space is needed, or you can thin them after a Developer Storage cleanup."
+    }
+
     public func localSnapshots() async throws -> String {
         let result = try await runner.run(executable: URL(fileURLWithPath: "/usr/bin/tmutil"), arguments: ["listlocalsnapshots", "/"])
-        return String(decoding: result.standardOutput, as: UTF8.self)
+        return Self.formatLocalSnapshotsSummary(String(decoding: result.standardOutput, as: UTF8.self))
     }
     public func spotlightStatus() async throws -> String {
         let result = try await runner.run(executable: URL(fileURLWithPath: "/usr/bin/mdutil"), arguments: ["-s", "/"])

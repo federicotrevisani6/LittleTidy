@@ -12,27 +12,290 @@ struct SettingsView: View {
                     Label("General", systemImage: "gearshape")
                 }
 
-            ScanRulesSettingsTab()
+            PermissionsSettingsTab()
                 .tabItem {
-                    Label("Scan Rules", systemImage: "slider.horizontal.3")
+                    Label("Permissions", systemImage: "lock.shield")
+                }
+
+            NotificationsSettingsTab()
+                .tabItem {
+                    Label("Notifications", systemImage: "bell.badge")
+                }
+
+            ScanningSettingsTab()
+                .tabItem {
+                    Label("Scanning", systemImage: "slider.horizontal.3")
                 }
 
             DeletionSafetySettingsTab()
                 .tabItem {
-                    Label("Deletion & Safety", systemImage: "trash.slash.fill")
+                    Label("Deletion & Safety", systemImage: "trash.slash")
                 }
         }
-        .frame(width: 580, height: 490)
+        .frame(width: 620, height: 520)
     }
 }
 
-// MARK: - General Tab
+// MARK: - 1. General Tab
 
 private struct GeneralSettingsTab: View {
     @ObservedObject private var updaterManager = UpdaterManager.shared
+    @Bindable private var physicalCleaning = PhysicalCleaningController.shared
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Automatically check for updates", isOn: Binding(
+                    get: { updaterManager.automaticallyChecksForUpdates },
+                    set: { updaterManager.automaticallyChecksForUpdates = $0 }
+                ))
+
+                HStack {
+                    Text("Keep LittleTidy current with the latest macOS cleanup rules and safety guards.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Check for Updates…") {
+                        updaterManager.checkForUpdates()
+                    }
+                    .controlSize(.small)
+                    .disabled(!updaterManager.canCheckForUpdates)
+                }
+            } header: {
+                Label("Software Updates", systemImage: "arrow.triangle.2.circlepath")
+            }
+
+            Section {
+                Picker("Default input lock level", selection: $physicalCleaning.configuration.lockMode) {
+                    ForEach(PhysicalCleaningLockMode.allCases) { mode in
+                        Text(mode.shortTitle).tag(mode)
+                    }
+                }
+
+                Toggle("Black out all connected displays", isOn: $physicalCleaning.configuration.blackoutScreens)
+                Toggle("Also lock trackpad and mouse", isOn: $physicalCleaning.configuration.lockTrackpad)
+
+                Picker("Safety auto-unlock timer", selection: $physicalCleaning.configuration.timeoutSeconds) {
+                    ForEach(PhysicalCleaningConfiguration.supportedTimeoutSeconds, id: \.self) { seconds in
+                        Text("\(seconds / 60) minute\(seconds == 60 ? "" : "s")").tag(seconds)
+                    }
+                }
+
+                HStack {
+                    Text("Shortcut: ⌘⇧K (Tools → Clean Keyboard & Screen). Press Esc 5× anytime to unlock.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Open Cleaning Mode…") {
+                        physicalCleaning.refreshPermissionStatus()
+                        physicalCleaning.clearStatusMessages()
+                        physicalCleaning.showSetupSheet = true
+                    }
+                    .controlSize(.small)
+                }
+            } header: {
+                Label("Physical Cleaning Defaults", systemImage: "keyboard")
+            }
+
+            Section {
+                HStack(spacing: 8) {
+                    Image(systemName: "lock.fill")
+                        .foregroundStyle(Color.cleanerSuccess)
+                    Text("100% local and private. Scans, file paths, and diagnostics never leave your Mac.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                Label("Privacy", systemImage: "hand.raised")
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+// MARK: - 2. Permissions Tab
+
+private struct PermissionsSettingsTab: View {
+    @State private var fullDiskAccessSnapshot: FullDiskAccessSnapshot = .noneConfirmed()
+    @Bindable private var physicalCleaning = PhysicalCleaningController.shared
+
+    var body: some View {
+        Form {
+            Section {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 10) {
+                        Image(systemName: fdaIcon)
+                            .font(.title3)
+                            .foregroundStyle(fdaColor)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(fdaTitle)
+                                .font(.subheadline.weight(.medium))
+                            Text(fdaDescription)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Spacer()
+
+                        Button("Open Settings…") {
+                            FullDiskAccess.openPrivacySettings()
+                        }
+                        .controlSize(.small)
+                    }
+
+                    Divider()
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(fullDiskAccessSnapshot.areaStatuses) { entry in
+                            HStack(spacing: 8) {
+                                Image(systemName: areaIcon(for: entry.status))
+                                    .font(.caption)
+                                    .foregroundStyle(areaColor(for: entry.status))
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(entry.area.title)
+                                        .font(.caption.weight(.medium))
+                                    Text(entry.area.displayPath)
+                                        .font(.caption2.monospaced())
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                }
+                                Spacer()
+                                Text(entry.status.label)
+                                    .font(.caption)
+                                    .foregroundStyle(areaColor(for: entry.status))
+                            }
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+            } header: {
+                Label("Full Disk Access (Per-Folder)", systemImage: "internaldrive")
+            }
+
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 10) {
+                        Image(systemName: physicalCleaning.hasSystemInputPermission ? "checkmark.seal.fill" : "keyboard")
+                            .font(.title3)
+                            .foregroundStyle(physicalCleaning.hasSystemInputPermission ? Color.cleanerSuccess : Color.secondary)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(physicalCleaning.hasSystemInputPermission
+                                 ? "System-Wide Input Control: Allowed"
+                                 : "System-Wide Input Control: Not Granted (Optional)")
+                                .font(.subheadline.weight(.medium))
+                            Text("Only needed if you choose System-Wide Lock in Physical Cleaning Mode to also block brightness, volume, and media keys. Standard Lock works with zero extra permissions.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Spacer()
+
+                        if !physicalCleaning.hasSystemInputPermission {
+                            Button("Request…") {
+                                physicalCleaning.requestSystemInputPermission()
+                            }
+                            .controlSize(.small)
+                        }
+
+                        Button("Settings…") {
+                            physicalCleaning.openSystemInputPrivacySettings()
+                        }
+                        .controlSize(.small)
+                    }
+                }
+                .padding(.vertical, 4)
+            } header: {
+                Label("Physical Cleaning Input Control", systemImage: "accessibility")
+            }
+
+            Section {
+                HStack {
+                    Text("macOS does not push permission updates while Settings is closed. Click Refresh if you just changed a toggle in System Settings.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Refresh Status") {
+                        refreshAll()
+                    }
+                    .controlSize(.small)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear { refreshAll() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshAll()
+        }
+    }
+
+    private func refreshAll() {
+        fullDiskAccessSnapshot = FullDiskAccess.probe()
+        physicalCleaning.refreshPermissionStatus()
+    }
+
+    private var fdaIcon: String {
+        switch fullDiskAccessSnapshot.coverage {
+        case .full: "checkmark.seal.fill"
+        case .partial: "checkmark.shield.fill"
+        case .none: "exclamationmark.triangle.fill"
+        }
+    }
+
+    private var fdaColor: Color {
+        switch fullDiskAccessSnapshot.coverage {
+        case .full: Color.cleanerSuccess
+        case .partial: Color.accentColor
+        case .none: Color.cleanerWarning
+        }
+    }
+
+    private var fdaTitle: String {
+        switch fullDiskAccessSnapshot.coverage {
+        case .full: "Full Disk Access: Granted"
+        case .partial(let allowed, let total): "Full Disk Access: Partial (\(allowed) of \(total) folders)"
+        case .none: "Full Disk Access: Not Granted"
+        }
+    }
+
+    private var fdaDescription: String {
+        switch fullDiskAccessSnapshot.coverage {
+        case .full:
+            "LittleTidy can inspect Trash, device backups, Mail downloads, and application caches."
+        case .partial:
+            "On macOS 27.3+, you can grant access only to specific folders. Restricted folders simply show \"Needs access\"."
+        case .none:
+            "Grant Full Disk Access (or per-folder access on macOS 27.3+) to inspect Trash, backups, and Mail attachments."
+        }
+    }
+
+    private func areaIcon(for status: FolderAccessStatus) -> String {
+        switch status {
+        case .allowed: "checkmark.circle.fill"
+        case .denied, .unknown: "lock.fill"
+        case .notPresent: "minus.circle"
+        }
+    }
+
+    private func areaColor(for status: FolderAccessStatus) -> Color {
+        switch status {
+        case .allowed: Color.cleanerSuccess
+        case .denied, .unknown: Color.cleanerWarning
+        case .notPresent: .secondary
+        }
+    }
+}
+
+// MARK: - 3. Notifications Tab (with Live Audit)
+
+private struct NotificationsSettingsTab: View {
     @State private var enableTrashWatcher: Bool
-    @State private var notificationStatus: String = "Checking…"
-    @State private var isFullDiskAccessGranted: Bool = FullDiskAccess.isGranted
+    @State private var report: NotificationDiagnosticReport?
+    @State private var isChecking = false
+    @State private var isSendingTest = false
+    @State private var testFeedback: (message: String, severity: NotificationDiagnosticSeverity)?
     private let preferencesStore: ScanPreferencesStore
 
     init(preferencesStore: ScanPreferencesStore = .shared) {
@@ -45,215 +308,195 @@ private struct GeneralSettingsTab: View {
         Form {
             Section {
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 10) {
-                        Image(systemName: isFullDiskAccessGranted ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
-                            .font(.title3)
-                            .foregroundStyle(isFullDiskAccessGranted ? Color.cleanerSuccess : Color.cleanerWarning)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(isFullDiskAccessGranted ? "Full Disk Access: Granted" : "Full Disk Access: Not Granted")
-                                .font(.subheadline.weight(.medium))
-                            Text(isFullDiskAccessGranted
-                                 ? "LittleTidy has access to inspect system caches, application containers, and developer toolchains."
-                                 : "Grant Full Disk Access to allow LittleTidy to scan all user caches, ~/Library containers, and application leftovers.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        Spacer()
-
-                        Button(isFullDiskAccessGranted ? "System Settings…" : "Open Settings…") {
-                            FullDiskAccess.openPrivacySettings()
-                        }
-                        .controlSize(.small)
-                    }
-                }
-                .padding(.vertical, 4)
-            } header: {
-                Label("Full Disk Access (FDA)", systemImage: "lock.shield")
-            }
-
-            Section {
-                VStack(alignment: .leading, spacing: 8) {
                     Toggle("Watch Trash for uninstalled applications", isOn: $enableTrashWatcher)
                         .onChange(of: enableTrashWatcher) { _, newValue in
                             var prefs = preferencesStore.load()
                             prefs.enableTrashWatcher = newValue
                             preferencesStore.save(prefs)
-                            if newValue {
-                                AppUninstallNotificationManager.shared.requestAuthorizationIfNeeded()
+                            Task { @MainActor in
+                                if newValue {
+                                    _ = await AppUninstallNotificationManager.shared.requestAuthorization()
+                                }
+                                await runAudit()
                             }
                         }
 
-                    Text("When an application is moved to the Trash, LittleTidy automatically detects associated leftovers in ~/Library (Application Support, Caches, Preferences, Containers) and prompts you to clean them.")
+                    Text("When an app is moved to ~/.Trash, LittleTidy checks ~/Library for exact bundle-ID leftovers (Application Support, Caches, Preferences, Containers) and alerts you to review them.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 4)
+            } header: {
+                Label("App Uninstaller Alerts", systemImage: "trash")
+            }
 
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 8) {
-                            Image(systemName: notificationIcon)
-                                .foregroundStyle(notificationColor)
-                            Text(notificationLabel)
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.secondary)
+            Section {
+                if let report {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: icon(for: report.severity))
+                                .font(.title3)
+                                .foregroundStyle(color(for: report.severity))
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(report.headline)
+                                    .font(.subheadline.weight(.semibold))
+                                Text(report.detail)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                             Spacer()
+                        }
 
-                            if authorizationStatus == .authorized {
-                                Button("Send Test Notification") {
-                                    sendTestNotification()
+                        Divider()
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(report.checks, id: \.rowID) { check in
+                                HStack(spacing: 8) {
+                                    Image(systemName: checkIcon(for: check.severity))
+                                        .font(.caption)
+                                        .foregroundStyle(color(for: check.severity))
+                                    Text(check.title)
+                                        .font(.caption.weight(.medium))
+                                    Spacer()
+                                    Text(check.value)
+                                        .font(.caption)
+                                        .foregroundStyle(check.severity == .healthy ? Color.cleanerSuccess : color(for: check.severity))
                                 }
-                                .controlSize(.small)
-                            } else if authorizationStatus == .denied {
-                                Button("System Settings…") {
-                                    AppUninstallNotificationManager.shared.openNotificationSettings()
-                                }
-                                .controlSize(.small)
-                            } else {
-                                Button("Allow Notifications") {
-                                    AppUninstallNotificationManager.shared.requestAuthorizationIfNeeded { _ in
-                                        Task { @MainActor in
-                                            checkNotificationStatus()
-                                        }
+                            }
+                        }
+
+                        Divider()
+
+                        HStack(spacing: 8) {
+                            if report.authorizationStatus == .notDetermined {
+                                Button("Enable Notifications") {
+                                    Task { @MainActor in
+                                        _ = await AppUninstallNotificationManager.shared.requestAuthorization()
+                                        await runAudit()
                                     }
                                 }
+                                .buttonStyle(.borderedProminent)
                                 .controlSize(.small)
                             }
+
+                            Button("Open Notification Settings…") {
+                                AppUninstallNotificationManager.shared.openNotificationSettings()
+                            }
+                            .controlSize(.small)
+
+                            Button(isSendingTest ? "Sending…" : "Send Test Notification") {
+                                sendTest()
+                            }
+                            .controlSize(.small)
+                            .disabled(isSendingTest)
+
+                            Spacer()
+
+                            Button("Re-check") {
+                                Task { await runAudit() }
+                            }
+                            .controlSize(.small)
+                            .disabled(isChecking)
                         }
 
-                        if let testNotificationFeedback {
-                            Text(testNotificationFeedback)
-                                .font(.caption2)
-                                .foregroundStyle(Color.cleanerSuccess)
+                        if let testFeedback {
+                            HStack(alignment: .top, spacing: 6) {
+                                Image(systemName: icon(for: testFeedback.severity))
+                                    .font(.caption)
+                                    .foregroundStyle(color(for: testFeedback.severity))
+                                    .padding(.top, 1)
+                                Text(testFeedback.message)
+                                    .font(.caption)
+                                    .foregroundStyle(color(for: testFeedback.severity))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .padding(8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(color(for: testFeedback.severity).opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         }
                     }
-                    .padding(.top, 4)
-                }
-                .padding(.vertical, 4)
-            } header: {
-                Label("App Uninstaller & Leftovers", systemImage: "trash")
-            }
-
-            Section {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("LittleTidy automatically monitors developer toolchains and AI agent caches:")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    Text("• Xcode DerivedData, DeviceSupport, Simulators & SPM caches\n• CocoaPods, Carthage, Android AVD emulators\n• Cargo, uv, pnpm, Bun, Maven, Conda, Go caches\n• Ollama, Hugging Face, PyTorch, MLX, Claude Code & Cursor caches")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.vertical, 4)
-            } header: {
-                Label("Developer & AI Toolchains", systemImage: "hammer")
-            }
-
-            Section {
-                VStack(alignment: .leading, spacing: 8) {
-                    Toggle("Automatically check for updates", isOn: Binding(
-                        get: { updaterManager.automaticallyChecksForUpdates },
-                        set: { updaterManager.automaticallyChecksForUpdates = $0 }
-                    ))
-
-                    HStack {
-                        Text("Keep LittleTidy up to date with the latest cleanup rules and system compatibility.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-
-                        Spacer()
-
-                        Button("Check for Updates…") {
-                            updaterManager.checkForUpdates()
-                        }
+                    .padding(.vertical, 4)
+                } else {
+                    ProgressView("Auditing notification delivery…")
                         .controlSize(.small)
-                        .disabled(!updaterManager.canCheckForUpdates)
-                    }
                 }
-                .padding(.vertical, 4)
             } header: {
-                Label("Updates", systemImage: "arrow.triangle.2.circlepath")
+                Label("Notification Health Audit", systemImage: "stethoscope")
             }
         }
         .formStyle(.grouped)
         .onAppear {
-            checkNotificationStatus()
-            isFullDiskAccessGranted = FullDiskAccess.isGranted
+            Task { await runAudit() }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            isFullDiskAccessGranted = FullDiskAccess.isGranted
-            checkNotificationStatus()
+            Task { await runAudit() }
         }
     }
 
-    @State private var authorizationStatus: UNAuthorizationStatus = .notDetermined
-    @State private var testNotificationFeedback: String? = nil
-
-    private var notificationIcon: String {
-        switch authorizationStatus {
-        case .authorized, .provisional: return "bell.badge.fill"
-        case .denied: return "bell.slash.fill"
-        case .notDetermined: return "bell"
-        @unknown default: return "bell"
-        }
+    private func runAudit() async {
+        isChecking = true
+        defer { isChecking = false }
+        let trashStatus = FullDiskAccess.probe().status(for: .trash)
+        report = await AppUninstallNotificationManager.shared.diagnose(
+            trashAccessStatus: trashStatus,
+            trashWatcherEnabled: enableTrashWatcher
+        )
     }
 
-    private var notificationColor: Color {
-        switch authorizationStatus {
-        case .authorized, .provisional: return Color.cleanerSuccess
-        case .denied: return Color.cleanerDanger
-        case .notDetermined: return Color.cleanerWarning
-        @unknown default: return .secondary
-        }
-    }
-
-    private var notificationLabel: String {
-        switch authorizationStatus {
-        case .authorized: return "Notifications: Active"
-        case .denied: return "Notifications: Disabled in macOS Settings"
-        case .notDetermined: return "Notifications: Not Authorized"
-        case .provisional: return "Notifications: Provisional"
-        @unknown default: return "Notifications: Checking…"
-        }
-    }
-
-    private func sendTestNotification() {
-        AppUninstallNotificationManager.shared.postTestNotification { result in
-            Task { @MainActor in
-                switch result {
-                case .success:
-                    testNotificationFeedback = "Test notification sent! Check the top right of your screen."
-                case .failure(let error):
-                    testNotificationFeedback = "Failed to send: \(error.localizedDescription)"
-                }
-            }
-        }
-    }
-
-    private func checkNotificationStatus() {
+    private func sendTest() {
+        isSendingTest = true
+        testFeedback = nil
         Task { @MainActor in
-            let settings = await UNUserNotificationCenter.current().notificationSettings()
-            authorizationStatus = settings.authorizationStatus
-            switch settings.authorizationStatus {
-            case .authorized:
-                notificationStatus = "Authorized"
-            case .denied:
-                notificationStatus = "Disabled in System Settings"
-            case .notDetermined:
-                notificationStatus = "Not Requested"
-            case .provisional:
-                notificationStatus = "Provisional"
-            @unknown default:
-                notificationStatus = "Unknown"
+            let outcome = await AppUninstallNotificationManager.shared.postTestNotificationWithDiagnostics()
+            isSendingTest = false
+            await runAudit()
+            switch outcome {
+            case .deliveredBanner:
+                testFeedback = (
+                    "Test notification delivered. Check the top-right corner of your screen (or disable Focus / Do Not Disturb if hidden).",
+                    .healthy
+                )
+            case .deliveredWithoutBanner(let reason):
+                testFeedback = (reason, .warning)
+            case .blocked(let reason), .failed(let reason):
+                testFeedback = (reason, .error)
             }
+        }
+    }
+
+    private func icon(for severity: NotificationDiagnosticSeverity) -> String {
+        switch severity {
+        case .healthy: "checkmark.seal.fill"
+        case .warning: "exclamationmark.triangle.fill"
+        case .error: "xmark.octagon.fill"
+        }
+    }
+
+    private func checkIcon(for severity: NotificationDiagnosticSeverity) -> String {
+        switch severity {
+        case .healthy: "checkmark.circle.fill"
+        case .warning: "exclamationmark.circle.fill"
+        case .error: "xmark.circle.fill"
+        }
+    }
+
+    private func color(for severity: NotificationDiagnosticSeverity) -> Color {
+        switch severity {
+        case .healthy: Color.cleanerSuccess
+        case .warning: Color.cleanerWarning
+        case .error: Color.cleanerDanger
         }
     }
 }
 
-// MARK: - Scan Rules Tab
+// MARK: - 4. Scanning Tab
 
-private struct ScanRulesSettingsTab: View {
+private struct ScanningSettingsTab: View {
     @State private var includeHiddenFiles: Bool
     @State private var includeSystemFolders: Bool
+    @State private var includeRelatedAppData: Bool
     @State private var minimumDuplicateSize: Int64
     @State private var largeFileThreshold: Int64
     private let preferencesStore: ScanPreferencesStore
@@ -263,6 +506,7 @@ private struct ScanRulesSettingsTab: View {
         let loaded = preferencesStore.load()
         _includeHiddenFiles = State(initialValue: loaded.includeHiddenFiles)
         _includeSystemFolders = State(initialValue: loaded.includeSystemFolders)
+        _includeRelatedAppData = State(initialValue: loaded.includeRelatedAppData)
         _minimumDuplicateSize = State(initialValue: loaded.minimumDuplicateSize)
         _largeFileThreshold = State(initialValue: loaded.largeFileThreshold)
     }
@@ -274,17 +518,27 @@ private struct ScanRulesSettingsTab: View {
                     GridRow {
                         Text("Duplicate minimum size")
                             .font(.subheadline)
-                        Stepper(ByteCountFormatter.cleanerString(from: minimumDuplicateSize), value: $minimumDuplicateSize, in: 0...100_000_000, step: 500_000)
-                            .controlSize(.small)
-                            .onChange(of: minimumDuplicateSize) { _, _ in savePreferences() }
+                        Stepper(
+                            ByteCountFormatter.cleanerString(from: minimumDuplicateSize),
+                            value: $minimumDuplicateSize,
+                            in: 0...100_000_000,
+                            step: 500_000
+                        )
+                        .controlSize(.small)
+                        .onChange(of: minimumDuplicateSize) { _, _ in savePreferences() }
                     }
 
                     GridRow {
                         Text("Large file threshold")
                             .font(.subheadline)
-                        Stepper(ByteCountFormatter.cleanerString(from: largeFileThreshold), value: $largeFileThreshold, in: 1_000_000...20_000_000_000, step: 100_000_000)
-                            .controlSize(.small)
-                            .onChange(of: largeFileThreshold) { _, _ in savePreferences() }
+                        Stepper(
+                            ByteCountFormatter.cleanerString(from: largeFileThreshold),
+                            value: $largeFileThreshold,
+                            in: 1_000_000...20_000_000_000,
+                            step: 100_000_000
+                        )
+                        .controlSize(.small)
+                        .onChange(of: largeFileThreshold) { _, _ in savePreferences() }
                     }
                 }
                 .padding(.vertical, 4)
@@ -294,13 +548,14 @@ private struct ScanRulesSettingsTab: View {
 
             Section {
                 VStack(alignment: .leading, spacing: 10) {
-                    Toggle("Include dotfiles and hidden items in analysis", isOn: $includeHiddenFiles)
-                        .controlSize(.small)
+                    Toggle("Include dotfiles and hidden items in general scans", isOn: $includeHiddenFiles)
                         .onChange(of: includeHiddenFiles) { _, _ in savePreferences() }
 
                     Toggle("Scan system-level temporary and Library caches", isOn: $includeSystemFolders)
-                        .controlSize(.small)
                         .onChange(of: includeSystemFolders) { _, _ in savePreferences() }
+
+                    Toggle("Include exact bundle-ID related data when uninstalling apps", isOn: $includeRelatedAppData)
+                        .onChange(of: includeRelatedAppData) { _, _ in savePreferences() }
                 }
                 .padding(.vertical, 4)
             } header: {
@@ -315,6 +570,7 @@ private struct ScanRulesSettingsTab: View {
                         largeFileThreshold = ScanPreferences.default.largeFileThreshold
                         includeHiddenFiles = ScanPreferences.default.includeHiddenFiles
                         includeSystemFolders = ScanPreferences.default.includeSystemFolders
+                        includeRelatedAppData = ScanPreferences.default.includeRelatedAppData
                         savePreferences()
                     }
                     .controlSize(.small)
@@ -328,18 +584,19 @@ private struct ScanRulesSettingsTab: View {
         var prefs = preferencesStore.load()
         prefs.includeHiddenFiles = includeHiddenFiles
         prefs.includeSystemFolders = includeSystemFolders
+        prefs.includeRelatedAppData = includeRelatedAppData
         prefs.minimumDuplicateSize = minimumDuplicateSize
         prefs.largeFileThreshold = largeFileThreshold
         preferencesStore.save(prefs)
     }
 }
 
-// MARK: - Deletion & Safety Tab
+// MARK: - 5. Deletion & Safety Tab
 
 private struct DeletionSafetySettingsTab: View {
     @State private var deletionMode: DeletionMode
     @State private var allowPermanentDeletion: Bool
-    @State private var showingForceDeletePicker = false
+    @State private var showForceDeleteTool = false
     @State private var droppedURLsToForceDelete: [URL] = []
     @State private var showingForceDeleteConfirmation = false
     @State private var forceDeleteResultMessage: String?
@@ -382,79 +639,84 @@ private struct DeletionSafetySettingsTab: View {
                         .background(Color.cleanerDanger.opacity(0.1))
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     } else {
-                        Text("Files will be moved to the macOS Trash via FileManager.trashItem and can be recovered if needed.")
+                        Text("Files move to the macOS Trash via FileManager.trashItem and can be restored.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
                 .padding(.vertical, 4)
             } header: {
-                Label("Deletion Method", systemImage: "trash.slash.fill")
+                Label("Deletion Method", systemImage: "trash")
             }
 
             Section {
-                Toggle("Allow Permanent Git Worktree Removal", isOn: $allowPermanentDeletion)
+                Toggle("Allow Permanent Deletion in Deep Cleaning & Git Worktrees", isOn: $allowPermanentDeletion)
                     .disabled(deletionMode == .permanentDelete)
                     .onChange(of: allowPermanentDeletion) { _, _ in savePreferences() }
-                Text("Worktree removal uses Git and does not use Trash. Each worktree requires review and confirmation; the default deletion method for other files stays as selected above.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-
-            Section {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Drop stubborn files or directories here to immediately force delete them without placing them in the Trash:")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 8)
-                            .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [6]))
-                            .foregroundStyle(isForceDeleteTargeted ? Color.cleanerDanger : Color.secondary.opacity(0.4))
-                            .background(isForceDeleteTargeted ? Color.cleanerDanger.opacity(0.08) : Color.primary.opacity(0.02))
-
-                        HStack(spacing: 12) {
-                            Image(systemName: "flame.fill")
-                                .font(.title3)
-                                .foregroundStyle(Color.cleanerDanger)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Force Delete Files / Folders")
-                                    .font(.subheadline.weight(.semibold))
-                                Text("Drop files here or click to choose")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-
-                            Spacer()
-
-                            Button("Choose Files…") {
-                                chooseFilesToForceDelete()
-                            }
-                            .controlSize(.small)
-                        }
-                        .padding(12)
-                    }
-                    .frame(height: 64)
-                    .onDrop(of: [.fileURL], isTargeted: $isForceDeleteTargeted) { providers in
-                        handleDropForForceDelete(providers: providers)
-                    }
-
-                    if let message = forceDeleteResultMessage {
-                        Text(message)
-                            .font(.caption)
-                            .foregroundStyle(Color.cleanerSuccess)
-                    }
-                }
-                .padding(.vertical, 4)
+                Text("Enables the opt-in permanent delete option in Deep Cleaning Mode and Git worktree removal. Regular scans still follow your default deletion mode above.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             } header: {
-                Label("Instant Force Delete Tool", systemImage: "flame")
+                Label("Advanced Opt-In", systemImage: "exclamationmark.shield")
             }
 
             Section {
-                VStack(alignment: .leading, spacing: 6) {
-                    Label("Xcode Build Protection", systemImage: "lock.shield.fill")
+                DisclosureGroup("Instant Force Delete Tool (Bypass Trash)", isExpanded: $showForceDeleteTool) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Drop stubborn files or directories here to immediately force delete them without placing them in the Trash:")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 8)
+                                .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [6]))
+                                .foregroundStyle(isForceDeleteTargeted ? Color.cleanerDanger : Color.secondary.opacity(0.4))
+                                .background(isForceDeleteTargeted ? Color.cleanerDanger.opacity(0.08) : Color.primary.opacity(0.02))
+
+                            HStack(spacing: 12) {
+                                Image(systemName: "flame.fill")
+                                    .font(.title3)
+                                    .foregroundStyle(Color.cleanerDanger)
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Force Delete Files / Folders")
+                                        .font(.subheadline.weight(.semibold))
+                                    Text("Drop files here or click to choose")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+
+                                Spacer()
+
+                                Button("Choose Files…") {
+                                    chooseFilesToForceDelete()
+                                }
+                                .controlSize(.small)
+                            }
+                            .padding(12)
+                        }
+                        .frame(height: 64)
+                        .onDrop(of: [.fileURL], isTargeted: $isForceDeleteTargeted) { providers in
+                            handleDropForForceDelete(providers: providers)
+                        }
+
+                        if let message = forceDeleteResultMessage {
+                            Text(message)
+                                .font(.caption)
+                                .foregroundStyle(Color.cleanerSuccess)
+                        }
+                    }
+                    .padding(.top, 6)
+                }
+            } header: {
+                Label("Danger Zone", systemImage: "flame")
+            }
+
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("Always-On Safety Guards", systemImage: "lock.shield.fill")
                         .font(.subheadline.weight(.semibold))
-                    Text("LittleTidy automatically detects when Xcode is running and pauses developer storage cleanup to prevent corrupting active build artifacts.")
+                    Text("• Fail-closed open-file checks (lsof) and Xcode lock guard\n• Official tools only: xcrun simctl for Simulators, brew for Homebrew, tmutil for snapshots\n• Protected OS paths, CoreDevice mounts, Group Containers, and symlinks are never deleted")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

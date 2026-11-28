@@ -40,10 +40,12 @@ extension ScanReviewStore {
             }
         }
 
-        inputs.entries[.unusedApps] = items(for: .unusedApp).map { item in
-            // Removing an app is always a decision, never a default.
-            SmartCareEntry(path: item.plannedURLs.first?.path ?? item.id.uuidString, bytes: item.bytes, tier: .review)
-        }
+        inputs.entries[.unusedApps] = items(for: .unusedApp)
+            .filter { $0.reason != "App was opened recently." }
+            .map { item in
+                // Removing an app is always a decision, never a default.
+                SmartCareEntry(path: item.plannedURLs.first?.path ?? item.id.uuidString, bytes: item.bytes, tier: .review)
+            }
         if isScanning { inputs.states[.unusedApps] = .scanning }
 
         for kind in EverydaySpaceKind.allCases {
@@ -279,13 +281,13 @@ extension ScanReviewStore {
     private static let permissionGuideDismissedKey = "LittleTidy.permissionGuideDismissed"
 
     var permissionItems: [PermissionItem] {
-        PermissionGuide.items(fullDiskAccessConfirmed: isFullDiskAccessGranted)
+        PermissionGuide.items(from: fullDiskAccessSnapshot)
     }
 
     /// Shows the guide once, when something is not confirmed and the person
     /// has not chosen "Not now" before. It never opens System Settings itself.
     func presentPermissionGuideIfNeeded() {
-        refreshPermissionReadiness()
+        refreshPermissionReadiness(probeFullDiskAccess: true)
         let dismissed = UserDefaults.standard.bool(forKey: Self.permissionGuideDismissedKey)
         if PermissionGuide.shouldPresent(items: permissionItems, dismissedBefore: dismissed) {
             showPermissionGuide = true
@@ -300,13 +302,35 @@ extension ScanReviewStore {
     }
 
     /// Runs when the app becomes active again, for example after the person
-    /// granted access in System Settings: probes again and refreshes the
-    /// cards that were waiting for it, without a manual rescan.
+    /// granted access in System Settings: probes each protected folder and refreshes
+    /// only the cards that just gained access, without a full manual rescan.
     func recheckPermissions() {
-        let wasConfirmed = isFullDiskAccessGranted
-        refreshPermissionReadiness()
-        if trashNeedsAccess || (!wasConfirmed && isFullDiskAccessGranted) {
+        let previousSnapshot = fullDiskAccessSnapshot
+        refreshPermissionReadiness(probeFullDiskAccess: true)
+        let currentSnapshot = fullDiskAccessSnapshot
+
+        let trashBecameAllowed = previousSnapshot.status(for: .trash) != .allowed
+            && currentSnapshot.status(for: .trash) == .allowed
+        if trashNeedsAccess && currentSnapshot.status(for: .trash) == .allowed || trashBecameAllowed {
             refreshTrashPreview()
+            if enableTrashWatcher {
+                // Re-arm Trash watcher once ~/.Trash access is newly granted so existing
+                // trashed apps are seeded cleanly and future uninstalls fire notifications.
+                updateTrashWatcherState()
+            }
+        }
+
+        let backupsBecameAllowed = previousSnapshot.status(for: .iosBackups) != .allowed
+            && currentSnapshot.status(for: .iosBackups) == .allowed
+        let mailBecameAllowed = previousSnapshot.status(for: .mailDownloads) != .allowed
+            && currentSnapshot.status(for: .mailDownloads) == .allowed
+        let backupsWaiting = everydayResults[.iosBackups]?.problem == .needsAccess
+            && currentSnapshot.status(for: .iosBackups) == .allowed
+        let mailWaiting = everydayResults[.mailDownloads]?.problem == .needsAccess
+            && currentSnapshot.status(for: .mailDownloads) == .allowed
+
+        if backupsBecameAllowed || mailBecameAllowed || backupsWaiting || mailWaiting {
+            scanEverydaySpace()
         }
     }
 }

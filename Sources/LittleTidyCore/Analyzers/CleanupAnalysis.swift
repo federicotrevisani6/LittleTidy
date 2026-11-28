@@ -4,6 +4,7 @@ public struct CleanupAnalysisResult: Sendable {
     public let duplicateGroups: [DuplicateGroup]
     public let largeFiles: [LargeFileCandidate]
     public let unusedApps: [ClassifiedAppUsage]
+    public let installedApps: [ClassifiedAppUsage]
     public let caches: [CacheCandidate]
     public let folderUsage: [FolderUsage]
 
@@ -11,12 +12,14 @@ public struct CleanupAnalysisResult: Sendable {
         duplicateGroups: [DuplicateGroup],
         largeFiles: [LargeFileCandidate],
         unusedApps: [ClassifiedAppUsage],
+        installedApps: [ClassifiedAppUsage]? = nil,
         caches: [CacheCandidate] = [],
         folderUsage: [FolderUsage] = []
     ) {
         self.duplicateGroups = duplicateGroups
         self.largeFiles = largeFiles
         self.unusedApps = unusedApps
+        self.installedApps = installedApps ?? unusedApps
         self.caches = caches
         self.folderUsage = folderUsage
     }
@@ -56,9 +59,8 @@ public struct CleanupAnalysis {
             in: files,
             threshold: options.largeFileThreshold
         )
-        let apps = appUsageAnalyzer
-            .classify(appUsageAnalyzer.scanApplications(in: appRoots))
-            .filter { $0.category != .recentlyUsed }
+        let allApps = appUsageAnalyzer.classify(appUsageAnalyzer.scanApplications(in: appRoots))
+        let apps = allApps.filter { $0.category != .recentlyUsed }
         let caches = options.includeCaches ? try cacheAnalyzer.findCaches(scanRoots: scanRoots) : []
         async let folderUsage = folderUsageAnalyzer.aggregate(files: files, roots: scanRoots)
 
@@ -68,6 +70,7 @@ public struct CleanupAnalysis {
             duplicateGroups: resolved.0,
             largeFiles: resolved.1,
             unusedApps: apps,
+            installedApps: allApps,
             caches: caches,
             folderUsage: resolved.2
         )

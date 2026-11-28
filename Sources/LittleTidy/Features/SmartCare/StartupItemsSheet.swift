@@ -5,6 +5,7 @@ import SwiftUI
 /// items can be switched, and switching never deletes a file.
 struct StartupItemsSheet: View {
     @ObservedObject var store: ScanReviewStore
+    @Environment(\.dismiss) private var dismiss
 
     private var broken: [StartupItem] { store.startupItems.filter(\.isBroken) }
     private var apps: [StartupItem] { store.startupItems.filter { !$0.isBroken && !$0.isApple } }
@@ -48,12 +49,24 @@ struct StartupItemsSheet: View {
                             .foregroundStyle(Color.cleanerSecondaryText)
                     }
                     if !broken.isEmpty {
-                        section("Point to something that is gone", broken, note: "The program these start no longer exists. Usually the app was removed.")
+                        StartupItemsSection(
+                            title: "Point to something that is gone",
+                            items: broken,
+                            note: "The program these start no longer exists. Usually the app was removed.",
+                            store: store
+                        )
                     }
-                    if !apps.isEmpty { section("Apps and tools", apps, note: nil) }
+                    if !apps.isEmpty {
+                        StartupItemsSection(title: "Apps and tools", items: apps, note: nil, store: store)
+                    }
                     if !apple.isEmpty {
                         DisclosureGroup("Apple and system (\(apple.count))") {
-                            VStack(spacing: 8) { ForEach(apple) { row($0) } }.padding(.top, 8)
+                            VStack(spacing: 8) {
+                                ForEach(apple, id: \.rowID) { item in
+                                    StartupItemRow(item: item, store: store)
+                                }
+                            }
+                            .padding(.top, 8)
                         }
                         .font(.headline)
                     }
@@ -67,22 +80,38 @@ struct StartupItemsSheet: View {
 
             HStack {
                 Spacer()
-                Button("Done") { store.showStartupItems = false }.keyboardShortcut(.defaultAction)
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
         }
         .padding(24)
         .frame(width: 660)
     }
+}
 
-    private func section(_ title: String, _ items: [StartupItem], note: String?) -> some View {
+private struct StartupItemsSection: View {
+    let title: String
+    let items: [StartupItem]
+    let note: String?
+    @ObservedObject var store: ScanReviewStore
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("\(title) (\(items.count))").font(.headline)
-            if let note { Text(note).font(.subheadline).foregroundStyle(Color.cleanerSecondaryText) }
-            ForEach(items) { row($0) }
+            if let note {
+                Text(note).font(.subheadline).foregroundStyle(Color.cleanerSecondaryText)
+            }
+            ForEach(items, id: \.rowID) { item in
+                StartupItemRow(item: item, store: store)
+            }
         }
     }
+}
 
-    private func row(_ item: StartupItem) -> some View {
+private struct StartupItemRow: View {
+    let item: StartupItem
+    @ObservedObject var store: ScanReviewStore
+
+    var body: some View {
         SmartCarePanel {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -102,13 +131,17 @@ struct StartupItemsSheet: View {
                     }
                 }
                 Spacer(minLength: 8)
-                control(item)
+                StartupItemControl(item: item, store: store)
             }
         }
     }
+}
 
-    @ViewBuilder
-    private func control(_ item: StartupItem) -> some View {
+private struct StartupItemControl: View {
+    let item: StartupItem
+    @ObservedObject var store: ScanReviewStore
+
+    var body: some View {
         if item.canChange {
             Toggle("Starts at login", isOn: Binding(
                 get: { item.isDisabled != true },

@@ -87,7 +87,7 @@ struct WorktreeReviewView: View {
                         if model.records.isEmpty && !model.isWorking {
                             ContentUnavailableView("No linked worktrees found", systemImage: "point.3.connected.trianglepath.dotted", description: Text("Choose a folder containing linked worktrees. Only worktrees inside the selected folder are listed; discovery is limited to four levels."))
                         }
-                        ForEach(model.records) { record in WorktreeInventoryRow(record: record, model: model) }
+                        ForEach(model.records, id: \.rowID) { record in WorktreeInventoryRow(record: record, model: model) }
                     }
                     ForEach(Array(model.issues.enumerated()), id: \.offset) { _, issue in Text(issue).font(.caption).foregroundStyle(Color.cleanerWarning).textSelection(.enabled) }
                 }

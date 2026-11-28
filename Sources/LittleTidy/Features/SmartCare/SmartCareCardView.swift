@@ -20,26 +20,37 @@ struct SmartCareCardView: View {
     var openTrash: () -> Void = {}
     var emptyTrash: () -> Void = {}
 
-    private var title: String { card.cardID.title }
-    private var totalBytes: Int64 { card.recommendedBytes + card.reviewBytes + card.protectedBytes }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 9) {
                 SmartCareTile(symbol: card.cardID.symbolName)
-                Text(title).font(.headline)
+                Text(card.cardID.title).font(.headline)
                 Spacer(minLength: 4)
-                chip
+                SmartCareCardChip(state: card.state)
             }
-            valueArea
+            SmartCareCardValueArea(card: card)
                 .frame(minHeight: 58, alignment: .topLeading)
-            notices
+            SmartCareCardNotices(
+                permanentBytes: permanentBytes,
+                leftOutCount: leftOutCount,
+                leftOutBytes: leftOutBytes
+            )
             Text(card.cardID.explanation)
                 .font(.subheadline)
                 .foregroundStyle(Color.cleanerSecondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            buttons
+            SmartCareCardButtons(
+                card: card,
+                permanentBytes: permanentBytes,
+                isBusy: isBusy,
+                review: review,
+                clean: clean,
+                allowAccess: allowAccess,
+                chooseFolder: chooseFolder,
+                openTrash: openTrash,
+                emptyTrash: emptyTrash
+            )
         }
         .padding(16)
         .frame(maxWidth: .infinity, minHeight: 190, alignment: .topLeading)
@@ -47,12 +58,13 @@ struct SmartCareCardView: View {
         .opacity(card.isEmpty ? 0.78 : 1)
         .accessibilityElement(children: .contain)
     }
+}
 
-    // MARK: - Chip
+private struct SmartCareCardChip: View {
+    let state: SmartCareCardState
 
-    @ViewBuilder
-    private var chip: some View {
-        switch card.state {
+    var body: some View {
+        switch state {
         case .needsAccess:
             SmartCareChip(text: "Needs access", tint: Color.cleanerWarningText, fill: Color.cleanerWarning)
         case .needsFolder:
@@ -63,11 +75,12 @@ struct SmartCareCardView: View {
             EmptyView()
         }
     }
+}
 
-    // MARK: - The one value
+private struct SmartCareCardValueArea: View {
+    let card: SmartCareCard
 
-    @ViewBuilder
-    private var valueArea: some View {
+    var body: some View {
         switch card.state {
         case .scanning:
             HStack(spacing: 6) {
@@ -90,12 +103,38 @@ struct SmartCareCardView: View {
                 .font(.callout)
                 .foregroundStyle(Color.cleanerSecondaryText)
         case .ready:
-            readyValue
+            SmartCareCardReadyValue(card: card)
         }
     }
+}
 
-    @ViewBuilder
-    private var readyValue: some View {
+private struct SmartCareCardReadyValue: View {
+    let card: SmartCareCard
+
+    private var title: String { card.cardID.title }
+    private var totalBytes: Int64 { card.recommendedBytes + card.reviewBytes + card.protectedBytes }
+
+    /// The one amount a person can act on: the safe part if there is one,
+    /// otherwise what is left to review. The rest is in the review sheet.
+    private var actionable: (bytes: Int64, caption: String)? {
+        if card.recommendedBytes > 0 {
+            let more = card.reviewBytes > 0 ? " · +\(ByteCountFormatter.cleanerString(from: card.reviewBytes)) to review" : ""
+            return (card.recommendedBytes, "safe to clean" + more)
+        }
+        if card.reviewBytes > 0 {
+            return (card.reviewBytes, card.itemCount > 1 ? "to review · \(card.itemCount) items" : "to review")
+        }
+        if card.protectedBytes > 0 {
+            return (card.protectedBytes, "protected, not removed")
+        }
+        let unrecognised = card.bytes(for: .unclassified)
+        if unrecognised > 0 {
+            return (unrecognised, "not recognised, never removed")
+        }
+        return nil
+    }
+
+    var body: some View {
         if let headline = card.headlineText {
             VStack(alignment: .leading, spacing: 4) {
                 Text(headline)
@@ -127,46 +166,45 @@ struct SmartCareCardView: View {
             .accessibilityLabel("\(title), \(value.bytes == 0 ? "" : ByteCountFormatter.cleanerString(from: value.bytes)), \(value.caption)")
         }
     }
+}
 
-    /// The one amount a person can act on: the safe part if there is one,
-    /// otherwise what is left to review. The rest is in the review sheet.
-    private var actionable: (bytes: Int64, caption: String)? {
-        if card.recommendedBytes > 0 {
-            let more = card.reviewBytes > 0 ? " · +\(ByteCountFormatter.cleanerString(from: card.reviewBytes)) to review" : ""
-            return (card.recommendedBytes, "safe to clean" + more)
-        }
-        if card.reviewBytes > 0 {
-            return (card.reviewBytes, card.itemCount > 1 ? "to review · \(card.itemCount) items" : "to review")
-        }
-        if card.protectedBytes > 0 {
-            return (card.protectedBytes, "protected, not removed")
-        }
-        let unrecognised = card.bytes(for: .unclassified)
-        if unrecognised > 0 {
-            return (unrecognised, "not recognised, never removed")
-        }
-        return nil
-    }
+private struct SmartCareCardNotices: View {
+    let permanentBytes: Int64
+    let leftOutCount: Int
+    let leftOutBytes: Int64
 
-    // MARK: - Notices
-
-    /// Words and a glyph, never colour alone, and never more than two.
-    @ViewBuilder
-    private var notices: some View {
+    var body: some View {
         if permanentBytes > 0 || leftOutCount > 0 {
             HStack(spacing: 6) {
                 if permanentBytes > 0 {
-                    notice("exclamationmark.triangle.fill", "\(ByteCountFormatter.cleanerString(from: permanentBytes)) removed for good", Color.cleanerDangerText, Color.cleanerDanger)
+                    SmartCareCardNotice(
+                        symbol: "exclamationmark.triangle.fill",
+                        text: "\(ByteCountFormatter.cleanerString(from: permanentBytes)) removed for good",
+                        tint: Color.cleanerDangerText,
+                        fill: Color.cleanerDanger
+                    )
                 }
                 if leftOutCount > 0 {
-                    notice("hand.raised", leftOutCount == 1 ? "1 item left out" : "\(leftOutCount) items left out", Color.cleanerWarningText, Color.cleanerWarning)
-                        .help("\(ByteCountFormatter.cleanerString(from: leftOutBytes)) left out for now: quit Xcode to include.")
+                    SmartCareCardNotice(
+                        symbol: "hand.raised",
+                        text: leftOutCount == 1 ? "1 item left out" : "\(leftOutCount) items left out",
+                        tint: Color.cleanerWarningText,
+                        fill: Color.cleanerWarning
+                    )
+                    .help("\(ByteCountFormatter.cleanerString(from: leftOutBytes)) left out for now: quit Xcode to include.")
                 }
             }
         }
     }
+}
 
-    private func notice(_ symbol: String, _ text: String, _ tint: Color, _ fill: Color) -> some View {
+private struct SmartCareCardNotice: View {
+    let symbol: String
+    let text: String
+    let tint: Color
+    let fill: Color
+
+    var body: some View {
         HStack(spacing: 4) {
             Image(systemName: symbol).imageScale(.small)
             Text(text).lineLimit(1)
@@ -177,11 +215,20 @@ struct SmartCareCardView: View {
         .padding(.vertical, 3)
         .background(fill.opacity(0.16), in: Capsule())
     }
+}
 
-    // MARK: - Buttons
+private struct SmartCareCardButtons: View {
+    let card: SmartCareCard
+    let permanentBytes: Int64
+    let isBusy: Bool
+    let review: () -> Void
+    let clean: () -> Void
+    let allowAccess: () -> Void
+    let chooseFolder: () -> Void
+    let openTrash: () -> Void
+    let emptyTrash: () -> Void
 
-    @ViewBuilder
-    private var buttons: some View {
+    var body: some View {
         HStack {
             Spacer()
             if card.cardID == .trash, case .ready = card.state {
@@ -211,7 +258,7 @@ struct SmartCareCardView: View {
                             }
                         }
                         .disabled(isBusy)
-                        .accessibilityLabel("Clean \(title), \(ByteCountFormatter.cleanerString(from: card.recommendedBytes))")
+                        .accessibilityLabel("Clean \(card.cardID.title), \(ByteCountFormatter.cleanerString(from: card.recommendedBytes))")
                     }
                 }
             }

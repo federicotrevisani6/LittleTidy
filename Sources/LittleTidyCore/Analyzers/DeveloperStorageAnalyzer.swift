@@ -44,8 +44,8 @@ public actor DeveloperStorageAnalyzer {
         var items: [DeveloperStorageItem] = []
         var issues: [DeveloperStorageAccessIssue] = []
 
-        // brew cleanup --dry-run takes tens of seconds, so it runs detached,
-        // in parallel with the filesystem measurements, and is awaited last.
+        // brew cleanup/autoremove dry runs take seconds, so they run detached,
+        // in parallel with the filesystem measurements, and are awaited last.
         let brew = homebrewExecutables.first { fileManager.isExecutableFile(atPath: $0.path) }
         let runner = homebrewRunner
         let homebrewDryRun = brew.map { brew in
@@ -53,7 +53,15 @@ public actor DeveloperStorageAnalyzer {
                 try await runner.run(executable: brew, arguments: HomebrewCleanup.dryRunArguments)
             }
         }
-        defer { homebrewDryRun?.cancel() }
+        let homebrewAutoremoveDryRun = brew.map { brew in
+            Task.detached(priority: .utility) {
+                try await runner.run(executable: brew, arguments: HomebrewCleanup.autoremoveDryRunArguments)
+            }
+        }
+        defer {
+            homebrewDryRun?.cancel()
+            homebrewAutoremoveDryRun?.cancel()
+        }
 
         let developerRoot = homeDirectory.appendingPathComponent("Library/Developer", isDirectory: true)
         let xcodeRoot = developerRoot.appendingPathComponent("Xcode", isDirectory: true)
@@ -276,6 +284,11 @@ public actor DeveloperStorageAnalyzer {
         let aiCacheLocations: [(path: String, name: String, detail: String)] = [
             (".claude/cache", "Claude Code Cache", "Downloaded and generated cache data"),
             (".claude/debug", "Claude Code Debug Logs", "Regenerable diagnostic logs"),
+            (".claude/downloads", "Claude Code Downloads", "Temporary downloads created by Claude Code"),
+            (".claude/shell-snapshots", "Claude Code Shell Snapshots", "Cached shell environment snapshots regenerated on launch"),
+            (".claude/paste-cache", "Claude Code Paste Cache", "Temporary cached clipboard snippets"),
+            (".claude/telemetry", "Claude Code Telemetry Cache", "Local diagnostic telemetry files"),
+            ("Library/Caches/claude-cli-nodejs", "Claude CLI Node Cache", "Regenerable CLI cache"),
             ("Library/Application Support/Claude/Cache", "Claude Desktop Cache", "Regenerable application cache"),
             ("Library/Application Support/Claude/Code Cache", "Claude Desktop Code Cache", "Regenerable code cache"),
             ("Library/Application Support/Claude/GPUCache", "Claude Desktop GPU Cache", "Regenerable GPU cache"),
@@ -350,10 +363,13 @@ public actor DeveloperStorageAnalyzer {
             )
         }
 
+        appendOldClaudeBinaryVersions(items: &items, issues: &issues)
+
         // Session histories and workspace artifacts can contain screenshots,
         // documents, and tool outputs. They are removable only after review.
+        appendClaudeProjects(items: &items, issues: &issues)
         let aiArtifactLocations: [(path: String, name: String, detail: String)] = [
-            (".claude/projects", "Claude Code Project Sessions", "Transcripts, tool results, screenshots, and generated session artifacts"),
+            (".claude/file-history", "Claude Code File History", "Per-session file edit backups created by Claude Code"),
             (".codex/sessions", "Codex Active Sessions", "Active rollout histories and generated session artifacts"),
             (".codex/archived_sessions", "Codex Archived Sessions", "Archived rollout histories and generated session artifacts"),
             ("Library/Application Support/Cursor/User/workspaceStorage", "Cursor Workspace Storage", "Workspace indexes, chat history, and generated artifacts"),
@@ -421,6 +437,9 @@ public actor DeveloperStorageAnalyzer {
         items = items.map(estimatingClonedStorage)
         if let brew, let homebrewDryRun {
             await appendHomebrewCleanup(brew: brew, dryRun: homebrewDryRun, items: &items, issues: &issues)
+        }
+        if let brew, let homebrewAutoremoveDryRun {
+            await appendHomebrewAutoremove(brew: brew, dryRun: homebrewAutoremoveDryRun, items: &items, issues: &issues)
         }
         let latestLocalSnapshotAt = await latestLocalSnapshot()
 
@@ -724,6 +743,201 @@ public actor DeveloperStorageAnalyzer {
         } catch {
             issues.append(DeveloperStorageAccessIssue(path: "\(brew.path) cleanup --dry-run", message: error.localizedDescription))
         }
+    }
+
+    /// Homebrew reports unused dependencies with `brew autoremove --dry-run`.
+    /// Review-tier only, because a developer may still invoke an orphaned
+    /// dependency directly from the shell.
+    private func appendHomebrewAutoremove(
+        brew: URL,
+        dryRun: Task<DeveloperToolCommandResult, any Error>,
+        items: inout [DeveloperStorageItem],
+        issues: inout [DeveloperStorageAccessIssue]
+    ) async {
+        do {
+            let result = try await dryRun.value
+            let formulae = HomebrewCleanup.parseAutoremoveFormulae(result.standardOutput)
+            guard !formulae.isEmpty else { return }
+            let cellar = HomebrewCleanup.cellarDirectory(forExecutable: brew)
+            var totalBytes: Int64 = 0
+            for formula in formulae {
+                let formulaDir = cellar.appendingPathComponent(formula, isDirectory: true)
+                guard fileManager.fileExists(atPath: formulaDir.path), !isSymbolicLink(formulaDir) else { continue }
+                totalBytes += measure(formulaDir, issues: &issues).bytes
+            }
+            let preview = formulae.prefix(5).joined(separator: ", ")
+            let extra = formulae.count > 5 ? " +\(formulae.count - 5) more" : ""
+            let noun = formulae.count == 1 ? "dependency" : "dependencies"
+            let decision = policy.homebrewAutoremoveDecision()
+            items.append(DeveloperStorageItem(
+                id: "homebrew-autoremove:\(brew.path)",
+                category: .packageCaches,
+                name: "Homebrew Unused Dependencies",
+                detail: "\(formulae.count) unused \(noun): \(preview)\(extra)",
+                url: nil,
+                bytes: totalBytes,
+                activity: decision.activity,
+                recoverability: decision.recoverability,
+                cleanupMechanism: decision.mechanism,
+                consequence: decision.consequence,
+                recommendation: decision.recommendation,
+                recommendationReason: decision.reason,
+                externalIdentifier: brew.path,
+                isAvailable: true
+            ))
+        } catch is CancellationError {
+            return
+        } catch {
+            issues.append(DeveloperStorageAccessIssue(path: "\(brew.path) autoremove --dry-run", message: error.localizedDescription))
+        }
+    }
+
+    /// Claude Code's auto-updater leaves superseded binary versions under
+    /// `~/.local/share/claude/versions/`. Fail-closed: older binaries are
+    /// offered only when `~/.local/bin/claude` is a symlink resolving directly
+    /// to an existing active binary inside that versions directory.
+    private func appendOldClaudeBinaryVersions(
+        items: inout [DeveloperStorageItem],
+        issues: inout [DeveloperStorageAccessIssue]
+    ) {
+        let linkURL = homeDirectory.appendingPathComponent(".local/bin/claude")
+        let versionsDir = homeDirectory.appendingPathComponent(".local/share/claude/versions", isDirectory: true)
+        guard fileManager.fileExists(atPath: versionsDir.path),
+              !isSymbolicLink(versionsDir),
+              isSymbolicLink(linkURL) else { return }
+
+        let activeURL = linkURL.resolvingSymlinksInPath().standardizedFileURL
+        let resolvedVersionsDir = versionsDir.resolvingSymlinksInPath().standardizedFileURL
+        guard activeURL.deletingLastPathComponent().path == resolvedVersionsDir.path,
+              fileManager.fileExists(atPath: activeURL.path) else { return }
+
+        let activeVersion = activeURL.lastPathComponent
+        guard let children = try? fileManager.contentsOfDirectory(
+            at: versionsDir,
+            includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .totalFileAllocatedSizeKey, .fileSizeKey, .creationDateKey, .contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) else { return }
+
+        let decision = policy.oldClaudeVersionDecision(activeVersion: activeVersion)
+        for child in children {
+            if isSymbolicLink(child) { continue }
+            let resolvedChild = child.resolvingSymlinksInPath().standardizedFileURL
+            if resolvedChild.path == activeURL.path { continue }
+            guard let values = try? child.resourceValues(forKeys: [.isRegularFileKey, .totalFileAllocatedSizeKey, .fileSizeKey]),
+                  values.isRegularFile == true else { continue }
+            let bytes = Int64(values.totalFileAllocatedSize ?? values.fileSize ?? 0)
+            guard bytes > 0 else { continue }
+            items.append(makeItem(
+                id: "path:\(child.standardizedFileURL.path)",
+                category: .aiCaches,
+                name: "Claude Code Old Version (\(child.lastPathComponent))",
+                detail: "Superseded by active version \(activeVersion)",
+                url: child,
+                externalIdentifier: nil,
+                isAvailable: true,
+                decision: decision,
+                premeasuredBytes: bytes,
+                issues: &issues
+            ))
+        }
+    }
+
+    /// Lists each Claude Code project folder under `~/.claude/projects/`
+    /// individually so the user can review and clean old or orphaned projects
+    /// without removing active ones. Falls back to the parent folder when only
+    /// loose files exist directly inside `~/.claude/projects/`.
+    private func appendClaudeProjects(
+        items: inout [DeveloperStorageItem],
+        issues: inout [DeveloperStorageAccessIssue]
+    ) {
+        let projectsDir = homeDirectory.appendingPathComponent(".claude/projects", isDirectory: true)
+        guard fileManager.fileExists(atPath: projectsDir.path), !isSymbolicLink(projectsDir) else { return }
+        let projectFolders = subdirectories(of: projectsDir)
+        guard !projectFolders.isEmpty else {
+            appendDirectory(
+                projectsDir,
+                category: .aiGeneratedArtifacts,
+                name: "Claude Code Project Sessions",
+                detail: "Transcripts, tool results, screenshots, and generated session artifacts",
+                items: &items,
+                issues: &issues
+            )
+            return
+        }
+        let decision = policy.decision(for: .aiGeneratedArtifacts)
+        for project in projectFolders {
+            let lastActivity = latestModification(in: project)
+            let lastUsed = lastActivity.map { " · last used \($0.formatted(date: .abbreviated, time: .shortened))" } ?? ""
+            let originalPath = claudeProjectOriginalPath(in: project)
+            let isOrphaned = originalPath.map { !fileManager.fileExists(atPath: $0) } ?? false
+            let displayName: String = if let originalPath {
+                URL(fileURLWithPath: originalPath).lastPathComponent
+            } else {
+                claudeProjectName(project.lastPathComponent)
+            }
+            let detail: String = if let originalPath, isOrphaned {
+                "Orphaned project (folder no longer exists: \(originalPath))\(lastUsed)"
+            } else if let originalPath {
+                "Workspace: \(originalPath)\(lastUsed)"
+            } else {
+                "Transcripts, tool results, and session artifacts\(lastUsed)"
+            }
+            let item = makeItem(
+                id: "path:\(project.standardizedFileURL.path)",
+                category: .aiGeneratedArtifacts,
+                name: isOrphaned ? "Claude Orphaned Project · \(displayName)" : "Claude Project · \(displayName)",
+                detail: detail,
+                url: project,
+                externalIdentifier: nil,
+                isAvailable: true,
+                decision: decision,
+                issues: &issues
+            )
+            if item.bytes > 0 {
+                items.append(item)
+            }
+        }
+    }
+
+    /// Recovers the real workspace path for a `~/.claude/projects/<encoded>` directory
+    /// from `sessions-index.json` (`originalPath`) or the first `.jsonl` transcript (`cwd`).
+    private func claudeProjectOriginalPath(in projectDirectory: URL) -> String? {
+        let indexURL = projectDirectory.appendingPathComponent("sessions-index.json")
+        if let data = try? Data(contentsOf: indexURL),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            if let direct = json["originalPath"] as? String, direct.hasPrefix("/") {
+                return direct
+            }
+            if let entries = json["entries"] as? [[String: Any]] {
+                for entry in entries {
+                    if let path = entry["projectPath"] as? String, path.hasPrefix("/") {
+                        return path
+                    }
+                }
+            }
+        }
+
+        guard let children = try? fileManager.contentsOfDirectory(
+            at: projectDirectory,
+            includingPropertiesForKeys: [.isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return nil
+        }
+
+        for file in children where file.pathExtension.lowercased() == "jsonl" {
+            guard let handle = try? FileHandle(forReadingFrom: file) else { continue }
+            defer { try? handle.close() }
+            guard let chunk = try? handle.read(upToCount: 8192) else { continue }
+            for line in String(decoding: chunk, as: UTF8.self).split(separator: "\n") {
+                guard let lineData = line.data(using: .utf8),
+                      let obj = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any],
+                      let cwd = obj["cwd"] as? String,
+                      cwd.hasPrefix("/") else { continue }
+                return cwd
+            }
+        }
+        return nil
     }
 
     /// A closed Claude session's temporary folder (screenshots, videos,

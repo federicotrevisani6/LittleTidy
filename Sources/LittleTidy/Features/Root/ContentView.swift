@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @StateObject private var store = ScanReviewStore()
     @State private var systemCare = SystemCareStore()
+    @Bindable private var physicalCleaning = PhysicalCleaningController.shared
+    @State private var showingDeepCleaning = false
     @State private var isDropTargeted = false
 
     var body: some View {
@@ -99,11 +101,17 @@ struct ContentView: View {
                 event: event,
                 onConfirmClean: { selectedLeftovers in
                     store.executeLeftoverCleanup(for: event, selectedLeftovers: selectedLeftovers)
-                },
-                onDismiss: {
-                    store.pendingUninstallEvent = nil
                 }
             )
+        }
+        .sheet(isPresented: $physicalCleaning.showSetupSheet) {
+            PhysicalCleaningSetupSheet(controller: physicalCleaning)
+        }
+        .sheet(isPresented: $showingDeepCleaning) {
+            StorageFolderBrowser(root: StorageFolderBrowser.defaultDeepCleaningRoot, startInDeepCleaning: true)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .openDeepCleaningExplorer)) { _ in
+            showingDeepCleaning = true
         }
     }
 

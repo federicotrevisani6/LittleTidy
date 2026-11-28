@@ -80,6 +80,19 @@ struct ScanReviewStorePowerReviewTests {
         #expect(!store.canSelectDeveloperStorageItem(bootedSimulator))
         #expect(!store.canSelectDeveloperStorageItem(unknownData))
 
+        let homebrewAutoremove = developerItem(category: .packageCaches, activity: .inactive, mechanism: .homebrewAutoremove, recommendation: .review)
+        #expect(store.canSelectDeveloperStorageItem(homebrewAutoremove))
+
+        store.developerStorageInventory = DeveloperStorageInventory(
+            items: [shutdownSimulator, bootedSimulator, homebrewAutoremove],
+            simulatorToolAvailable: true
+        )
+        #expect(store.resettableSimulatorDevices.map(\.id) == [shutdownSimulator.id])
+
+        store.setDeveloperStorageItemSelection(homebrewAutoremove, isSelected: true)
+        #expect(store.selectedDeveloperStorageHasIrreversibleOperations == true)
+
+        store.setDeveloperStorageItemSelection(homebrewAutoremove, isSelected: false)
         store.setDeveloperStorageItemSelection(archive, isSelected: true)
         store.setDeveloperStorageItemSelection(archive, isSelected: true)
         #expect(store.selectedDeveloperStorageItemIDs == [archive.id])

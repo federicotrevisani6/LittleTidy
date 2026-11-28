@@ -14,7 +14,6 @@ struct ReviewListView: View {
     var category: CleanupCategory?
     @ObservedObject var store: ScanReviewStore
     var headerStyle: HeaderStyle = .large
-    @State private var expandedIDs: Set<ReviewItem.ID> = []
     @State private var showingCacheSelectionConfirmation = false
 
     var body: some View {
@@ -48,6 +47,45 @@ struct ReviewListView: View {
                             showingCacheSelectionConfirmation = true
                         }
                     }
+
+                    if category == .largeFile {
+                        HStack(spacing: 8) {
+                            Text("Minimum size:")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            ForEach([100_000_000, 250_000_000, 500_000_000, 1_000_000_000] as [Int64], id: \.self) { size in
+                                Button(ByteCountFormatter.cleanerString(from: size)) {
+                                    store.largeFileThreshold = size
+                                    if store.hasCompletedScan && !store.isScanning {
+                                        store.startOrCancelScan()
+                                    }
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+                                .tint(store.largeFileThreshold == size ? Color.accentColor : nil)
+                            }
+                            Spacer()
+                            Text("Scanning: \(store.scanRoots.map(\.lastPathComponent).joined(separator: ", "))")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+                    }
+
+                    if category == .duplicate {
+                        HStack(spacing: 8) {
+                            Text("Min duplicate size: \(ByteCountFormatter.cleanerString(from: store.minimumDuplicateSize))")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text("Scanning: \(store.scanRoots.map(\.lastPathComponent).joined(separator: ", "))")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+                    }
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 16)
@@ -56,7 +94,17 @@ struct ReviewListView: View {
                 Divider()
             }
 
-            reviewList
+            ReviewListContent(
+                filteredItems: filteredItems,
+                category: category,
+                hasActiveFilter: hasActiveFilter,
+                store: store
+            )
+        }
+        .onAppear {
+            if category == .unusedApp {
+                store.refreshApplicationsIfNeeded()
+            }
         }
         .confirmationDialog(
             "Select reviewed caches?",
@@ -76,60 +124,6 @@ struct ReviewListView: View {
         }
     }
 
-    private var reviewList: some View {
-        Group {
-            if filteredItems.isEmpty {
-                ContentUnavailableView(
-                    emptyTitle,
-                    systemImage: "line.3.horizontal.decrease.circle",
-                    description: Text(emptyDescription)
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(24)
-            } else {
-                List {
-                    ForEach(filteredItems) { item in
-                        VStack(alignment: .leading, spacing: 0) {
-                            ReviewRow(
-                                item: item,
-                                store: store,
-                                isSelected: item.isSelected,
-                                isExpanded: expandedIDs.contains(item.id),
-                                setSelection: { store.setSelection(for: item, isSelected: $0) },
-                                toggleExpansion: { toggleExpansion(for: item) }
-                            )
-
-                            if expandedIDs.contains(item.id) {
-                                ReviewRowDetail(item: item, store: store)
-                                    .padding(.leading, 32)
-                                    .padding(.top, 4)
-                                    .padding(.bottom, 8)
-                            }
-                        }
-                    }
-                }
-                .listStyle(.inset(alternatesRowBackgrounds: true))
-            }
-        }
-    }
-
-    private var titleFont: Font {
-        switch headerStyle {
-        case .large:
-            return .largeTitle.weight(.semibold)
-        case .section:
-            return .title3.weight(.semibold)
-        }
-    }
-
-    private func toggleExpansion(for item: ReviewItem) {
-        if expandedIDs.contains(item.id) {
-            expandedIDs.remove(item.id)
-        } else {
-            expandedIDs.insert(item.id)
-        }
-    }
-
     private var filteredItems: [ReviewItem] {
         guard headerStyle == .large else {
             return items
@@ -140,6 +134,13 @@ struct ReviewListView: View {
     private var hasActiveFilter: Bool {
         headerStyle == .large && (store.reviewFilterScope != .all || !store.reviewSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
+}
+
+private struct ReviewListContent: View {
+    let filteredItems: [ReviewItem]
+    let category: CleanupCategory?
+    let hasActiveFilter: Bool
+    @ObservedObject var store: ScanReviewStore
 
     private var emptyTitle: String {
         hasActiveFilter ? "No Matching Items" : "No Items Found"
@@ -147,6 +148,87 @@ struct ReviewListView: View {
 
     private var emptyDescription: String {
         hasActiveFilter ? "Adjust search or filter scope to show more results." : "Run a scan or choose another category."
+    }
+
+    var body: some View {
+        if (store.isScanning && filteredItems.isEmpty) || (category == .unusedApp && store.isLoadingApplications && filteredItems.isEmpty) {
+            VStack(spacing: 12) {
+                ProgressView(category == .unusedApp && store.isLoadingApplications ? "Scanning installed applications…" : "\(store.scanPhase)…")
+                if store.isScanning {
+                    if let loc = store.currentScanLocation {
+                        Text(loc)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    Text("\(store.scannedFiles.formatted()) files indexed · \(ByteCountFormatter.cleanerString(from: store.scannedBytes))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(24)
+        } else if filteredItems.isEmpty {
+            ContentUnavailableView {
+                Label(emptyTitle, systemImage: hasActiveFilter ? "line.3.horizontal.decrease.circle" : "magnifyingglass")
+            } description: {
+                Text(emptyDescription)
+            } actions: {
+                if !hasActiveFilter {
+                    if category == .unusedApp {
+                        Button("Scan Applications") {
+                            store.refreshApplicationsIfNeeded(force: true)
+                        }
+                        .buttonStyle(.borderedProminent)
+                    } else {
+                        Button(store.hasCompletedScan ? "Rescan Folders" : "Scan Folders Now") {
+                            store.startOrCancelScan()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        Button("Add Folders…") {
+                            store.chooseFolders()
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(24)
+        } else {
+            List {
+                ForEach(filteredItems) { item in
+                    ReviewExpandableRow(item: item, store: store)
+                }
+            }
+            .listStyle(.inset(alternatesRowBackgrounds: true))
+        }
+    }
+}
+
+private struct ReviewExpandableRow: View {
+    let item: ReviewItem
+    @ObservedObject var store: ScanReviewStore
+    @State private var isExpanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ReviewRow(
+                item: item,
+                store: store,
+                isSelected: item.isSelected,
+                isExpanded: isExpanded,
+                setSelection: { store.setSelection(for: item, isSelected: $0) },
+                toggleExpansion: { isExpanded.toggle() }
+            )
+
+            if isExpanded {
+                ReviewRowDetail(item: item, store: store)
+                    .padding(.leading, 32)
+                    .padding(.top, 4)
+                    .padding(.bottom, 8)
+            }
+        }
     }
 }
 
@@ -277,45 +359,61 @@ private struct ReviewBatchToolbar: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) {
-                filterPicker
+                ReviewFilterPicker(store: store)
                     .pickerStyle(.segmented)
                     .fixedSize()
 
-                summary
+                ReviewBatchSummary(visibleItems: visibleItems, store: store)
                     .fixedSize()
 
                 Spacer(minLength: 0)
 
-                batchActions
-                    .fixedSize()
+                ReviewBatchActions(
+                    store: store,
+                    visibleItems: visibleItems,
+                    category: category,
+                    canSelectSafe: canSelectSafe,
+                    selectReviewedCaches: selectReviewedCaches
+                )
+                .fixedSize()
             }
 
             VStack(alignment: .leading, spacing: 10) {
                 ViewThatFits(in: .horizontal) {
-                    filterPicker
+                    ReviewFilterPicker(store: store)
                         .pickerStyle(.segmented)
                         .fixedSize()
 
-                    filterPicker
+                    ReviewFilterPicker(store: store)
                         .pickerStyle(.menu)
                         .fixedSize()
                 }
 
                 HStack(spacing: 12) {
-                    summary
+                    ReviewBatchSummary(visibleItems: visibleItems, store: store)
 
                     Spacer(minLength: 0)
 
-                    batchActions
-                        .fixedSize()
+                    ReviewBatchActions(
+                        store: store,
+                        visibleItems: visibleItems,
+                        category: category,
+                        canSelectSafe: canSelectSafe,
+                        selectReviewedCaches: selectReviewedCaches
+                    )
+                    .fixedSize()
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .controlSize(.small)
     }
+}
 
-    private var filterPicker: some View {
+private struct ReviewFilterPicker: View {
+    @ObservedObject var store: ScanReviewStore
+
+    var body: some View {
         Picker("Filter", selection: $store.reviewFilterScope) {
             ForEach(ReviewFilterScope.allCases) { scope in
                 Text(scope.title).tag(scope)
@@ -323,8 +421,16 @@ private struct ReviewBatchToolbar: View {
         }
         .labelsHidden()
     }
+}
 
-    private var batchActions: some View {
+private struct ReviewBatchActions: View {
+    @ObservedObject var store: ScanReviewStore
+    let visibleItems: [ReviewItem]
+    let category: CleanupCategory?
+    let canSelectSafe: Bool
+    let selectReviewedCaches: () -> Void
+
+    var body: some View {
         HStack(spacing: 12) {
             if category == .duplicate {
                 Menu {
@@ -373,8 +479,13 @@ private struct ReviewBatchToolbar: View {
             }
         }
     }
+}
 
-    private var summary: some View {
+private struct ReviewBatchSummary: View {
+    let visibleItems: [ReviewItem]
+    @ObservedObject var store: ScanReviewStore
+
+    var body: some View {
         Text("\(visibleItems.count) items · \(store.visibleSelectedCount(from: visibleItems)) selected (\(ByteCountFormatter.cleanerString(from: store.visibleSelectedBytes(from: visibleItems))))")
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -501,7 +612,10 @@ private struct ReviewRowDetail: View {
                 .font(.caption.weight(.medium))
                 .foregroundStyle(riskColor)
 
-            evidence
+            ReviewRowDetailEvidence(
+                item: item,
+                includeRelatedAppData: store.includeRelatedAppData
+            )
 
             if !item.duplicateCopies.isEmpty {
                 DuplicateCopiesView(item: item, store: store)
@@ -509,7 +623,7 @@ private struct ReviewRowDetail: View {
                 RelatedDataView(item: item, store: store)
             }
 
-            plannedEntries
+            ReviewRowDetailPlannedEntries(plannedURLs: store.plannedURLs(for: item))
 
             HStack(spacing: 10) {
                 Button {
@@ -543,9 +657,13 @@ private struct ReviewRowDetail: View {
         case .careful: .cleanerDanger
         }
     }
+}
 
-    @ViewBuilder
-    private var evidence: some View {
+private struct ReviewRowDetailEvidence: View {
+    let item: ReviewItem
+    let includeRelatedAppData: Bool
+
+    var body: some View {
         switch item.category {
         case .duplicate:
             if let hash = item.contentHash {
@@ -561,9 +679,9 @@ private struct ReviewRowDetail: View {
                 if let lastOpenedDate = item.lastOpenedDate {
                     DetailLine(label: "Last opened", value: lastOpenedDate.formatted(date: .abbreviated, time: .omitted), mono: nil)
                 }
-                Text(store.includeRelatedAppData ? "Related app data is included with this app." : "Related app data stays unless deep uninstall is on.")
+                Text(includeRelatedAppData ? "Related app data is included with this app." : "Related app data stays unless deep uninstall is on.")
                     .font(.caption)
-                    .foregroundStyle(store.includeRelatedAppData ? Color.cleanerWarning : .secondary)
+                    .foregroundStyle(includeRelatedAppData ? Color.cleanerWarning : .secondary)
             }
         case .cache:
             Text("Regenerable cache. macOS and apps rebuild this automatically as needed.")
@@ -571,10 +689,24 @@ private struct ReviewRowDetail: View {
                 .foregroundStyle(.secondary)
         }
     }
+}
 
-    private var plannedEntries: some View {
-        let plannedURLs = store.plannedURLs(for: item)
-        return VStack(alignment: .leading, spacing: 4) {
+private struct PlannedURLRow: Identifiable {
+    let id: Int
+    let path: String
+}
+
+private struct ReviewRowDetailPlannedEntries: View {
+    let plannedURLs: [URL]
+
+    private var previewRows: [PlannedURLRow] {
+        plannedURLs.prefix(6).enumerated().map { index, url in
+            PlannedURLRow(id: index, path: url.path(percentEncoded: false))
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
             Label("Moves to Trash", systemImage: "trash")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
@@ -583,8 +715,8 @@ private struct ReviewRowDetail: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
-                ForEach(Array(plannedURLs.prefix(6)), id: \.self) { url in
-                    Text(url.path(percentEncoded: false))
+                ForEach(previewRows) { row in
+                    Text(row.path)
                         .font(.caption2.monospaced())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -741,7 +873,7 @@ private struct RelatedDataView: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
 
-            ForEach(item.relatedData, id: \.url) { entry in
+            ForEach(item.relatedData, id: \.rowID) { entry in
                 HStack(spacing: 12) {
                     Image(systemName: "folder")
                         .foregroundStyle(.tertiary)

@@ -7,6 +7,7 @@ public enum DeveloperStorageCleanupStatus: String, Codable, Sendable {
 }
 
 public struct DeveloperStorageCleanupResultItem: Codable, Equatable, Sendable {
+    public let rowID: UUID
     public let itemID: String
     public let name: String
     public let bytes: Int64
@@ -22,6 +23,10 @@ public struct DeveloperStorageCleanupResultItem: Codable, Equatable, Sendable {
     public let originalPath: String?
     public let trashPath: String?
 
+    private enum CodingKeys: String, CodingKey {
+        case itemID, name, bytes, status, message, movedToTrash, allocatedBytes, originalPath, trashPath
+    }
+
     public init(
         itemID: String,
         name: String,
@@ -33,6 +38,7 @@ public struct DeveloperStorageCleanupResultItem: Codable, Equatable, Sendable {
         originalPath: String? = nil,
         trashPath: String? = nil
     ) {
+        self.rowID = StableRowID.uuid(for: itemID)
         self.itemID = itemID
         self.name = name
         self.bytes = bytes
@@ -42,6 +48,21 @@ public struct DeveloperStorageCleanupResultItem: Codable, Equatable, Sendable {
         self.allocatedBytes = allocatedBytes ?? bytes
         self.originalPath = originalPath
         self.trashPath = trashPath
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let itemID = try container.decode(String.self, forKey: .itemID)
+        self.rowID = StableRowID.uuid(for: itemID)
+        self.itemID = itemID
+        self.name = try container.decode(String.self, forKey: .name)
+        self.bytes = try container.decode(Int64.self, forKey: .bytes)
+        self.status = try container.decode(DeveloperStorageCleanupStatus.self, forKey: .status)
+        self.message = try container.decode(String.self, forKey: .message)
+        self.movedToTrash = try container.decode(Bool.self, forKey: .movedToTrash)
+        self.allocatedBytes = try container.decode(Int64.self, forKey: .allocatedBytes)
+        self.originalPath = try container.decodeIfPresent(String.self, forKey: .originalPath)
+        self.trashPath = try container.decodeIfPresent(String.self, forKey: .trashPath)
     }
 }
 
@@ -108,6 +129,8 @@ public actor DeveloperStorageCleanupExecutor {
     private let freeSpace: @Sendable () -> Int64?
     private let sessionRegistry: ClaudeSessionRegistry
     private let deletionPreflight: @Sendable (URL) -> DeletionObstacles
+    private let validateHomebrewExecutable: @Sendable (String) -> Bool
+    private let measureDirectoryBytes: @Sendable (URL) -> Int64?
 
     public init(
         fileManager: FileManager = .default,
@@ -116,7 +139,9 @@ public actor DeveloperStorageCleanupExecutor {
         homebrewRunner: any DeveloperToolCommandRunning = BoundedCommandRunner(timeout: 900, environment: HomebrewCleanup.environment),
         freeSpace: @escaping @Sendable () -> Int64? = DeveloperStorageCleanupExecutor.homeVolumeFreeBytes,
         sessionRegistry: ClaudeSessionRegistry = ClaudeSessionRegistry(),
-        deletionPreflight: @escaping @Sendable (URL) -> DeletionObstacles = { DeletionPreflight.obstacles(at: $0) }
+        deletionPreflight: @escaping @Sendable (URL) -> DeletionObstacles = { DeletionPreflight.obstacles(at: $0) },
+        validateHomebrewExecutable: @escaping @Sendable (String) -> Bool = HomebrewCleanup.isKnownExecutable,
+        measureDirectoryBytes: @escaping @Sendable (URL) -> Int64? = DeveloperStorageCleanupExecutor.allocatedBytes(at:)
     ) {
         self.fileManager = fileManager
         self.commandRunner = commandRunner
@@ -125,6 +150,27 @@ public actor DeveloperStorageCleanupExecutor {
         self.freeSpace = freeSpace
         self.sessionRegistry = sessionRegistry
         self.deletionPreflight = deletionPreflight
+        self.validateHomebrewExecutable = validateHomebrewExecutable
+        self.measureDirectoryBytes = measureDirectoryBytes
+    }
+
+    @Sendable public static func allocatedBytes(at url: URL) -> Int64? {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: url.path) else { return nil }
+        guard let enumerator = fm.enumerator(
+            at: url,
+            includingPropertiesForKeys: [.isRegularFileKey, .totalFileAllocatedSizeKey, .fileSizeKey],
+            options: []
+        ) else {
+            return nil
+        }
+        var total: Int64 = 0
+        for case let fileURL as URL in enumerator {
+            guard let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .totalFileAllocatedSizeKey, .fileSizeKey]),
+                  values.isRegularFile == true else { continue }
+            total += Int64(values.totalFileAllocatedSize ?? values.fileSize ?? 0)
+        }
+        return total
     }
 
     @Sendable public static func homeVolumeFreeBytes() -> Int64? {
@@ -158,6 +204,8 @@ public actor DeveloperStorageCleanupExecutor {
                 results.append(await deleteSimulatorRuntime(item))
             case .homebrewCleanup:
                 results.append(await runHomebrewCleanup(item))
+            case .homebrewAutoremove:
+                results.append(await runHomebrewAutoremove(item))
             case .manual, .unsupported:
                 results.append(result(
                     item,
@@ -165,6 +213,30 @@ public actor DeveloperStorageCleanupExecutor {
                     message: "No verified automatic cleanup mechanism is available."
                 ))
             }
+        }
+
+        return DeveloperStorageCleanupResult(
+            items: results,
+            freeBytesBefore: freeBytesBefore,
+            freeBytesAfter: freeSpace()
+        )
+    }
+
+    /// Erases content and settings inside each selected shutdown Simulator
+    /// device using `xcrun simctl erase`, keeping the device itself (UDID,
+    /// model, and runtime). Revalidates Xcode open-file state and live simctl
+    /// state before every device.
+    public func resetSimulatorDevices(items: [DeveloperStorageItem]) async -> DeveloperStorageCleanupResult {
+        var results: [DeveloperStorageCleanupResultItem] = []
+        let freeBytesBefore = freeSpace()
+
+        for item in items {
+            if Task.isCancelled { break }
+            if let blockingReason = await xcodeBlockingReason(for: item) {
+                results.append(result(item, status: .skipped, message: blockingReason))
+                continue
+            }
+            results.append(await eraseSimulatorDevice(item))
         }
 
         return DeveloperStorageCleanupResult(
@@ -192,6 +264,9 @@ public actor DeveloperStorageCleanupExecutor {
             return "LittleTidy could not check for open files, so it cannot confirm nothing is using this item. No data was removed."
         }
         if let url = item.url, snapshot.containsPath(within: url) {
+            if let processSummary = formatBlockingProcesses(snapshot.processes(within: url)) {
+                return "Files inside this item are open in \(processSummary). Quit it and try again. No data was removed."
+            }
             return "An app or agent has files open inside this item. Quit it and try again. No data was removed."
         }
         return nil
@@ -213,10 +288,20 @@ public actor DeveloperStorageCleanupExecutor {
                 return "Xcode is open and LittleTidy could not verify that this item is unused. Quit Xcode to clean it. No data was removed for this item."
             }
             if let url = item.url, snapshot.containsPath(within: url) {
+                if let processSummary = formatBlockingProcesses(snapshot.processes(within: url)) {
+                    return "In use by \(processSummary). Close the project or quit it to clean this item. No data was removed for this item."
+                }
                 return "In use by Xcode, a build, or a running Simulator. Close the project or quit Xcode to clean it. No data was removed for this item."
             }
             return nil
         }
+    }
+
+    private func formatBlockingProcesses(_ processes: [OpenFileProcess]) -> String? {
+        guard !processes.isEmpty else { return nil }
+        let shown = processes.prefix(3).map(\.displayLabel).joined(separator: ", ")
+        let extra = processes.count - 3
+        return extra > 0 ? "\(shown), and \(extra) more" : shown
     }
 
     private func moveToTrash(_ item: DeveloperStorageItem, deletionMode: DeletionMode = .moveToTrash) -> DeveloperStorageCleanupResultItem {
@@ -370,10 +455,58 @@ public actor DeveloperStorageCleanupExecutor {
         }
     }
 
+    private func eraseSimulatorDevice(_ item: DeveloperStorageItem) async -> DeveloperStorageCleanupResultItem {
+        guard item.canResetSimulator, let udid = item.externalIdentifier else {
+            return result(item, status: .skipped, message: "Only available, shut-down Simulator devices can be reset.")
+        }
+
+        do {
+            let current = try await commandRunner.run(
+                executable: URL(fileURLWithPath: "/usr/bin/xcrun"),
+                arguments: ["simctl", "list", "devices", "--json"]
+            )
+            let inventory = try SimulatorInventoryParser().parse(current.standardOutput)
+            guard let currentDevice = inventory.devices.first(where: { $0.udid == udid }) else {
+                return result(item, status: .skipped, message: "The simulator device no longer exists.")
+            }
+            guard currentDevice.isAvailable else {
+                return result(item, status: .skipped, message: "The simulator device is unavailable. Delete it instead of resetting.")
+            }
+            guard currentDevice.isShutdown else {
+                return result(item, status: .skipped, message: "The simulator state changed and is no longer safe to reset.")
+            }
+
+            let bytesBefore = item.url.flatMap(measureDirectoryBytes) ?? item.bytes
+            _ = try await commandRunner.run(
+                executable: URL(fileURLWithPath: "/usr/bin/xcrun"),
+                arguments: ["simctl", "erase", udid]
+            )
+            let bytesAfter = item.url.flatMap(measureDirectoryBytes)
+            let reclaimed = bytesAfter.map { max(0, bytesBefore - $0) } ?? 0
+            let remainingDetail: String
+            if let bytesAfter {
+                let formatted = ByteCountFormatter.string(fromByteCount: bytesAfter, countStyle: .file)
+                remainingDetail = " Device kept (now \(formatted))."
+            } else {
+                remainingDetail = " Device kept."
+            }
+            return DeveloperStorageCleanupResultItem(
+                itemID: item.id,
+                name: item.name,
+                bytes: reclaimed,
+                status: .removed,
+                message: "Reset with simctl erase.\(remainingDetail) This operation cannot be undone.",
+                allocatedBytes: reclaimed
+            )
+        } catch {
+            return result(item, status: .failed, message: error.localizedDescription)
+        }
+    }
+
     private func runHomebrewCleanup(_ item: DeveloperStorageItem) async -> DeveloperStorageCleanupResultItem {
         guard item.cleanupMechanism == .homebrewCleanup,
               let path = item.externalIdentifier,
-              HomebrewCleanup.isKnownExecutable(path),
+              validateHomebrewExecutable(path),
               fileManager.isExecutableFile(atPath: path) else {
             return result(item, status: .skipped, message: "Only a standard Homebrew installation can be cleaned.")
         }
@@ -391,6 +524,28 @@ public actor DeveloperStorageCleanupExecutor {
                 bytes: freed,
                 status: .removed,
                 message: "Removed with brew cleanup. Reinstall any version with brew if you need it."
+            )
+        } catch {
+            return result(item, status: .failed, message: error.localizedDescription)
+        }
+    }
+
+    private func runHomebrewAutoremove(_ item: DeveloperStorageItem) async -> DeveloperStorageCleanupResultItem {
+        guard item.cleanupMechanism == .homebrewAutoremove,
+              let path = item.externalIdentifier,
+              validateHomebrewExecutable(path),
+              fileManager.isExecutableFile(atPath: path) else {
+            return result(item, status: .skipped, message: "Only a standard Homebrew installation can run brew autoremove.")
+        }
+        do {
+            _ = try await homebrewRunner.run(
+                executable: URL(fileURLWithPath: path),
+                arguments: HomebrewCleanup.autoremoveArguments
+            )
+            return result(
+                item,
+                status: .removed,
+                message: "Removed unused dependencies with brew autoremove. Reinstall any formula with brew if you need it."
             )
         } catch {
             return result(item, status: .failed, message: error.localizedDescription)

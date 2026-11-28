@@ -1,16 +1,33 @@
 import Foundation
 
 public struct StorageLocation: Identifiable, Codable, Equatable, Sendable {
+    public let rowID: UUID
     public var id: String { path }
     public let name: String
     public let path: String
     public let explanation: String
+
+    private enum CodingKeys: String, CodingKey {
+        case name, path, explanation
+    }
+
     public init(name: String, path: String, explanation: String) {
+        self.rowID = StableRowID.uuid(for: path)
         self.name = name; self.path = path; self.explanation = explanation
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let path = try container.decode(String.self, forKey: .path)
+        self.rowID = StableRowID.uuid(for: path)
+        self.name = try container.decode(String.self, forKey: .name)
+        self.path = path
+        self.explanation = try container.decode(String.self, forKey: .explanation)
     }
 }
 
 public struct StorageMeasurement: Identifiable, Codable, Equatable, Sendable {
+    public var rowID: UUID { location.rowID }
     public var id: String { location.id }
     public let location: StorageLocation
     /// Nil means unknown, never an empty directory.
@@ -23,23 +40,72 @@ public struct StorageMeasurement: Identifiable, Codable, Equatable, Sendable {
 
 public enum ProtectionState: String, Codable, Sendable { case enabled, attention, unknown }
 public struct ProtectionCheck: Identifiable, Codable, Equatable, Sendable {
+    public let rowID: UUID
     public let id: String
     public let name: String
     public let state: ProtectionState
     public let detail: String
     public let settingsURL: String
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, state, detail, settingsURL
+    }
+
     public init(id: String, name: String, state: ProtectionState, detail: String, settingsURL: String) {
+        self.rowID = StableRowID.uuid(for: id)
         self.id = id; self.name = name; self.state = state; self.detail = detail; self.settingsURL = settingsURL
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let id = try container.decode(String.self, forKey: .id)
+        self.rowID = StableRowID.uuid(for: id)
+        self.id = id
+        self.name = try container.decode(String.self, forKey: .name)
+        self.state = try container.decode(ProtectionState.self, forKey: .state)
+        self.detail = try container.decode(String.self, forKey: .detail)
+        self.settingsURL = try container.decode(String.self, forKey: .settingsURL)
     }
 }
 
 public struct StartupEntry: Identifiable, Codable, Equatable, Sendable {
+    public let rowID: UUID
     public var id: String { path }
     public let name: String
     public let path: String
     public let executable: String?
     public let isSystemWide: Bool
     public let issue: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case name, path, executable, isSystemWide, issue
+    }
+
+    public init(
+        name: String,
+        path: String,
+        executable: String?,
+        isSystemWide: Bool,
+        issue: String?
+    ) {
+        self.rowID = StableRowID.uuid(for: path)
+        self.name = name
+        self.path = path
+        self.executable = executable
+        self.isSystemWide = isSystemWide
+        self.issue = issue
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let path = try container.decode(String.self, forKey: .path)
+        self.rowID = StableRowID.uuid(for: path)
+        self.name = try container.decode(String.self, forKey: .name)
+        self.path = path
+        self.executable = try container.decodeIfPresent(String.self, forKey: .executable)
+        self.isSystemWide = try container.decode(Bool.self, forKey: .isSystemWide)
+        self.issue = try container.decodeIfPresent(String.self, forKey: .issue)
+    }
 }
 
 public enum MaintenanceOperation: String, CaseIterable, Codable, Sendable {

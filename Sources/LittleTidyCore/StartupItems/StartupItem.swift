@@ -28,6 +28,7 @@ public struct StartupItem: Identifiable, Equatable, Sendable {
         case unknown
     }
 
+    public let rowID: UUID
     public var id: String { path }
     public let label: String
     public let path: String
@@ -52,6 +53,7 @@ public struct StartupItem: Identifiable, Equatable, Sendable {
         isDisabled: Bool?,
         issue: String?
     ) {
+        self.rowID = StableRowID.uuid(for: path)
         self.label = label
         self.path = path
         self.executable = executable

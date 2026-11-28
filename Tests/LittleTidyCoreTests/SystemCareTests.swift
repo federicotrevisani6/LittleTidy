@@ -85,6 +85,34 @@ struct SystemCareTests {
         #expect(local.first?.name == "example.agent")
         #expect(local.first?.executable == "/Applications/Example.app/Contents/MacOS/agent")
     }
+
+    @Test("XProtect check reads bundle version and formats local snapshot summaries cleanly")
+    func xprotectAndSnapshotSummary() async throws {
+        let dir = try TemporaryDirectory().url
+        let bundle = dir.appendingPathComponent("XProtect.bundle", isDirectory: true)
+        let contents = bundle.appendingPathComponent("Contents", isDirectory: true)
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        let plist = try PropertyListSerialization.data(
+            fromPropertyList: ["CFBundleShortVersionString": "5284"],
+            format: .xml,
+            options: 0
+        )
+        try plist.write(to: contents.appendingPathComponent("Info.plist"))
+
+        let check = await SystemCareAnalyzer().xprotectCheck(bundleURL: bundle)
+        #expect(check.state == .enabled)
+        #expect(check.detail.contains("5284"))
+
+        let missing = await SystemCareAnalyzer().xprotectCheck(bundleURL: dir.appendingPathComponent("Missing.bundle"))
+        #expect(missing.state == .unknown)
+
+        #expect(SystemCareAnalyzer.formatLocalSnapshotsSummary("").contains("No Time Machine local snapshots"))
+        let summary = SystemCareAnalyzer.formatLocalSnapshotsSummary(
+            "Snapshots for disk /:\ncom.apple.TimeMachine.2026-11-28-090000.local\ncom.apple.TimeMachine.2026-11-28-110000.local\n"
+        )
+        #expect(summary.contains("2 local snapshots"))
+        #expect(summary.contains("2026-11-28-110000"))
+    }
 }
 private struct DiagnosticFixtureRunner: DeveloperToolCommandRunning {
     var output: String = ""

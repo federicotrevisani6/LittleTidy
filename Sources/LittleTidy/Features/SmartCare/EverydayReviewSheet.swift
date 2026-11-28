@@ -19,7 +19,7 @@ struct EverydayReviewSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            header
+            EverydayReviewHeader(card: card)
             if let summary = store.cleanAllSummary {
                 CleanupSummaryView(
                     summary: summary,
@@ -34,17 +34,26 @@ struct EverydayReviewSheet: View {
                     Text("Moving to the Trash…")
                 }
             } else {
-                list
-                footer
+                EverydayReviewList(items: items, store: store)
+                EverydayReviewFooter(
+                    kind: kind,
+                    selectedCount: selected.count,
+                    selectedBytes: selectedBytes,
+                    confirming: $confirming,
+                    onClose: { store.dismissEverydayReview() },
+                    onMoveToTrash: { store.moveEverydaySelectionToTrash(kind) }
+                )
             }
         }
         .padding(24)
         .frame(width: 640)
     }
+}
 
-    // MARK: - Header
+private struct EverydayReviewHeader: View {
+    let card: SmartCareCardID
 
-    private var header: some View {
+    var body: some View {
         HStack(spacing: 12) {
             SmartCareTile(symbol: card.symbolName, size: 40)
             VStack(alignment: .leading, spacing: 2) {
@@ -55,11 +64,13 @@ struct EverydayReviewSheet: View {
             }
         }
     }
+}
 
-    // MARK: - List
+private struct EverydayReviewList: View {
+    let items: [EverydaySpaceItem]
+    @ObservedObject var store: ScanReviewStore
 
-    @ViewBuilder
-    private var list: some View {
+    var body: some View {
         if items.isEmpty {
             Label("Nothing to review here.", systemImage: "checkmark.circle")
                 .foregroundStyle(Color.cleanerSecondaryText)
@@ -67,16 +78,21 @@ struct EverydayReviewSheet: View {
         } else {
             ScrollView {
                 VStack(spacing: 8) {
-                    ForEach(items) { item in
-                        row(item)
+                    ForEach(items, id: \.rowID) { item in
+                        EverydayReviewRow(item: item, store: store)
                     }
                 }
             }
             .frame(maxHeight: 380)
         }
     }
+}
 
-    private func row(_ item: EverydaySpaceItem) -> some View {
+private struct EverydayReviewRow: View {
+    let item: EverydaySpaceItem
+    @ObservedObject var store: ScanReviewStore
+
+    var body: some View {
         SmartCarePanel {
             HStack(alignment: .top, spacing: 12) {
                 if item.isSelectable {
@@ -125,33 +141,15 @@ struct EverydayReviewSheet: View {
             }
         }
     }
+}
 
-    // MARK: - Footer
-
-    private var footer: some View {
-        HStack {
-            Text(selected.isEmpty
-                 ? "Nothing selected."
-                 : "\(selected.count == 1 ? "1 item" : "\(selected.count) items"), \(ByteCountFormatter.cleanerString(from: selectedBytes))")
-                .font(.callout)
-                .foregroundStyle(Color.cleanerSecondaryText)
-            Spacer()
-            Button("Close") { store.dismissEverydayReview() }.keyboardShortcut(.cancelAction)
-            Button("Move to Trash…") { confirming = true }
-                .buttonStyle(.borderedProminent)
-                .disabled(selected.isEmpty)
-                .confirmationDialog(
-                    "Move \(selected.count == 1 ? "1 item" : "\(selected.count) items") to the Trash?",
-                    isPresented: $confirming,
-                    titleVisibility: .visible
-                ) {
-                    Button("Move to Trash") { store.moveEverydaySelectionToTrash(kind) }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text(confirmationMessage)
-                }
-        }
-    }
+private struct EverydayReviewFooter: View {
+    let kind: EverydaySpaceKind
+    let selectedCount: Int
+    let selectedBytes: Int64
+    @Binding var confirming: Bool
+    let onClose: () -> Void
+    let onMoveToTrash: () -> Void
 
     private var confirmationMessage: String {
         let size = ByteCountFormatter.cleanerString(from: selectedBytes)
@@ -164,6 +162,31 @@ struct EverydayReviewSheet: View {
             return "\(size) of installers and archives. They stay in the Trash until you empty it."
         case .appLeftovers:
             return "\(size) of settings and caches of apps that are no longer installed. They stay in the Trash until you empty it. If you reinstall one of the apps it starts fresh."
+        }
+    }
+
+    var body: some View {
+        HStack {
+            Text(selectedCount == 0
+                 ? "Nothing selected."
+                 : "\(selectedCount == 1 ? "1 item" : "\(selectedCount) items"), \(ByteCountFormatter.cleanerString(from: selectedBytes))")
+                .font(.callout)
+                .foregroundStyle(Color.cleanerSecondaryText)
+            Spacer()
+            Button("Close", action: onClose).keyboardShortcut(.cancelAction)
+            Button("Move to Trash…") { confirming = true }
+                .buttonStyle(.borderedProminent)
+                .disabled(selectedCount == 0)
+                .confirmationDialog(
+                    "Move \(selectedCount == 1 ? "1 item" : "\(selectedCount) items") to the Trash?",
+                    isPresented: $confirming,
+                    titleVisibility: .visible
+                ) {
+                    Button("Move to Trash", action: onMoveToTrash)
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text(confirmationMessage)
+                }
         }
     }
 }

@@ -7,6 +7,7 @@ struct SystemCareView: View {
     let section: SidebarSection
     let store: SystemCareStore
     @State private var exploredLocation: StorageLocation?
+    @State private var showingDeepCleaning = false
     @State private var showingWorktrees = false
     @State private var pendingMaintenance: MaintenanceOperation?
     @State private var confirmingMaintenance = false
@@ -21,17 +22,34 @@ struct SystemCareView: View {
                 }
                 switch section {
                 case .systemDiagnosis:
-                    Button("Agent Worktrees…", systemImage: "point.3.connected.trianglepath.dotted") { showingWorktrees = true }
+                    HStack(spacing: 10) {
+                        Button("Deep Cleaning Explorer…", systemImage: "magnifyingglass.circle") {
+                            showingDeepCleaning = true
+                        }
+                        .buttonStyle(.borderedProminent)
+                        Button("Agent Worktrees…", systemImage: "point.3.connected.trianglepath.dotted") { showingWorktrees = true }
+                    }
                     SystemDiagnosisView(store: store, exploredLocation: $exploredLocation)
                 case .maintenance: SystemMaintenanceView(store: store, pendingMaintenance: $pendingMaintenance, confirmingMaintenance: $confirmingMaintenance)
                 case .protection: SystemProtectionView(store: store)
                 default: EmptyView()
                 }
-                AdministratorAccessView(store: store, confirmingAdministratorAccess: $confirmingAdministratorAccess)
+                if section != .protection {
+                    AdministratorAccessView(store: store, confirmingAdministratorAccess: $confirmingAdministratorAccess)
+                }
             }.padding(24)
         }
-        .onAppear { store.refreshHelperStatus() }
+        .onAppear {
+            store.refreshHelperStatus()
+            autoRefreshSection()
+        }
+        .onChange(of: section) { _, _ in
+            autoRefreshSection()
+        }
         .sheet(isPresented: $showingWorktrees) { WorktreeReviewView() }
+        .sheet(isPresented: $showingDeepCleaning) {
+            StorageFolderBrowser(root: StorageFolderBrowser.defaultDeepCleaningRoot, startInDeepCleaning: true)
+        }
         .sheet(item: $exploredLocation) { location in StorageFolderBrowser(root: location) }
         .confirmationDialog("Allow administrator access?", isPresented: $confirmingAdministratorAccess, titleVisibility: .visible) {
             Button("Enable Administrator Access") { store.enableAdministratorAccess() }
@@ -44,6 +62,17 @@ struct SystemCareView: View {
             Button("Cancel", role: .cancel) {}
         } message: { Text(pendingMaintenance?.explanation ?? "") }
     }
+
+    private func autoRefreshSection() {
+        switch section {
+        case .protection:
+            store.refreshProtection()
+        case .maintenance:
+            store.refreshMaintenanceStatus()
+        default:
+            break
+        }
+    }
 }
 
 private struct SystemCareHeader: View {
@@ -54,15 +83,29 @@ private struct SystemCareHeader: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text(section.title).font(.title2.bold())
                 Text(subtitle).foregroundStyle(.secondary).font(.callout)
-                if let date = store.scannedAt {
+                if section == .systemDiagnosis, let date = store.scannedAt {
                     Text("Last scan: \(date.formatted(date: .abbreviated, time: .shortened))").font(.caption).foregroundStyle(.secondary)
                 }
             }
             Spacer()
-            Button(store.isScanning ? "Cancel" : "Scan Mac", systemImage: store.isScanning ? "xmark.circle" : "arrow.clockwise", action: store.scan)
+            if section == .protection {
+                Button(store.isRefreshingQuickStatus ? "Checking…" : "Recheck Protections", systemImage: "arrow.clockwise") {
+                    store.refreshProtection()
+                }
                 .buttonStyle(.borderedProminent)
-            Button("Export Report", systemImage: "square.and.arrow.up", action: store.exportReport)
-                .disabled(store.scannedAt == nil || store.isScanning)
+                .disabled(store.isRefreshingQuickStatus)
+            } else if section == .maintenance {
+                Button(store.isRefreshingQuickStatus ? "Refreshing…" : "Refresh Status", systemImage: "arrow.clockwise") {
+                    store.refreshMaintenanceStatus()
+                }
+                .buttonStyle(.bordered)
+                .disabled(store.isRefreshingQuickStatus)
+            } else {
+                Button(store.isScanning ? "Cancel" : "Scan Mac", systemImage: store.isScanning ? "xmark.circle" : "arrow.clockwise", action: store.scan)
+                    .buttonStyle(.borderedProminent)
+                Button("Export Report", systemImage: "square.and.arrow.up", action: store.exportReport)
+                    .disabled(store.scannedAt == nil || store.isScanning)
+            }
         }
     }
     private var subtitle: String {
@@ -95,7 +138,7 @@ private struct SystemDiagnosisView: View {
             if store.measurements.isEmpty && !store.isScanning {
                 ContentUnavailableView("Find what uses your disk", systemImage: "internaldrive", description: Text("Scan Mac to measure known storage locations and identify access gaps."))
             }
-            ForEach(store.measurements.sorted { ($0.bytes ?? -1) > ($1.bytes ?? -1) }) { measurement in
+            ForEach(store.measurements.sorted { ($0.bytes ?? -1) > ($1.bytes ?? -1) }, id: \.rowID) { measurement in
                 StorageMeasurementRow(measurement: measurement, exploredLocation: $exploredLocation)
             }
             if store.isScanning { ProgressView("Measuring storage…").frame(maxWidth: .infinity) }
@@ -107,8 +150,10 @@ private struct SystemMaintenanceView: View {
     let store: SystemCareStore
     @Binding var pendingMaintenance: MaintenanceOperation?
     @Binding var confirmingMaintenance: Bool
+    private let physicalCleaning = PhysicalCleaningController.shared
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            PhysicalCleaningCard(controller: physicalCleaning)
             ForEach(MaintenanceOperation.allCases, id: \.self) { operation in
                 MaintenanceOperationRow(operation: operation, store: store, pendingMaintenance: $pendingMaintenance, confirmingMaintenance: $confirmingMaintenance)
             }
@@ -126,7 +171,7 @@ private struct SystemMaintenanceView: View {
             }
             Text("Startup services").font(.headline)
             Text("Review background components below. Manage them in Login Items & Extensions or uninstall their owning app; deleting a plist can break an application.").font(.caption).foregroundStyle(.secondary)
-            ForEach(store.startup) { entry in
+            ForEach(store.startup, id: \.rowID) { entry in
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(entry.name).font(.callout.bold())
@@ -152,7 +197,7 @@ private struct SystemProtectionView: View {
     let store: SystemCareStore
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            ForEach(store.checks) { check in
+            ForEach(store.checks, id: \.rowID) { check in
                 HStack(alignment: .top, spacing: 12) {
                     Image(systemName: check.state == .enabled ? "checkmark.shield.fill" : check.state == .attention ? "exclamationmark.shield.fill" : "questionmark.circle")
                         .foregroundStyle(check.state == .enabled ? Color.cleanerSuccess : Color.cleanerWarning)

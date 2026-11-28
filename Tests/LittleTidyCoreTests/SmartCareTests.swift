@@ -477,6 +477,70 @@ struct PermissionGuideTests {
             #expect(kind.settingsURL.absoluteString.hasPrefix("x-apple.systempreferences:"))
         }
     }
+
+    @Test func partialPerFolderAccessProducesPartialStateAndOnlyMissingCards() {
+        let partialSnapshot = FullDiskAccessSnapshot(statuses: [
+            .trash: .allowed,
+            .iosBackups: .denied,
+            .mailDownloads: .notPresent,
+            .libraryCaches: .allowed
+        ])
+
+        #expect(partialSnapshot.coverage == .partial(allowedCount: 1, totalChecked: 2))
+        #expect(partialSnapshot.hasFullAccess == false)
+        #expect(partialSnapshot.hasAnyConfirmedProtectedAccess == true)
+        #expect(partialSnapshot.affectedCards == [.iosBackups])
+
+        let items = PermissionGuide.items(from: partialSnapshot)
+        #expect(items.first?.state == .partial)
+        #expect(PermissionState.partial.label == "Partial access")
+        #expect(PermissionGuide.affectedCards(in: items) == [.iosBackups])
+        #expect(PermissionGuide.shouldPresent(items: items, dismissedBefore: false))
+        #expect(!PermissionGuide.shouldPresent(items: items, dismissedBefore: true))
+    }
+
+    @Test func absentOptionalFoldersDoNotBlockFullAccessConfirmation() {
+        let snapshot = FullDiskAccessSnapshot(statuses: [
+            .trash: .allowed,
+            .iosBackups: .notPresent,
+            .mailDownloads: .notPresent,
+            .libraryCaches: .allowed
+        ])
+
+        #expect(snapshot.coverage == .full)
+        #expect(snapshot.hasFullAccess == true)
+        #expect(snapshot.affectedCards.isEmpty)
+        #expect(PermissionGuide.items(from: snapshot).first?.state == .confirmed)
+    }
+
+    @Test func probeChecksOnlyLittleTidyProtectedAreasAndClassifiesErrors() {
+        let home = "/Users/tester"
+        var probedPaths: [String] = []
+        let eperm = NSError(domain: NSPOSIXErrorDomain, code: 1)
+
+        let snapshot = FullDiskAccess.probe(
+            homeDirectory: home,
+            directoryReader: { path in
+                probedPaths.append(path)
+                if path.hasSuffix("/.Trash") { return ["old.txt"] }
+                if path.hasSuffix("/Library/Mail") { throw eperm }
+                if path.hasSuffix("/Library/Caches") { return [] }
+                throw eperm
+            },
+            fileExists: { path in
+                // Primary Mail Downloads absent, fallback ~/Library/Mail present; iOS Backups absent.
+                path.hasSuffix("/.Trash") || path.hasSuffix("/Library/Mail") || path.hasSuffix("/Library/Caches")
+            }
+        )
+
+        #expect(snapshot.status(for: .trash) == .allowed)
+        #expect(snapshot.status(for: .iosBackups) == .notPresent)
+        #expect(snapshot.status(for: .mailDownloads) == .denied)
+        #expect(snapshot.status(for: .libraryCaches) == .allowed)
+        #expect(snapshot.coverage == .partial(allowedCount: 1, totalChecked: 2))
+        // Never probes unrelated Safari or Suggestions folders.
+        #expect(probedPaths.allSatisfy { !$0.contains("Safari") && !$0.contains("Suggestions") })
+    }
 }
 
 @Suite("Smart Care cards without bytes")

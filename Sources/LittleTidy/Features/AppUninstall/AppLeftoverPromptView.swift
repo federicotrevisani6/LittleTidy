@@ -5,18 +5,16 @@ import SwiftUI
 struct AppLeftoverPromptView: View {
     let event: AppUninstallEvent
     let onConfirmClean: ([RelatedAppData]) -> Void
-    let onDismiss: () -> Void
 
+    @Environment(\.dismiss) private var dismiss
     @State private var selectedURLs: Set<URL>
 
     init(
         event: AppUninstallEvent,
-        onConfirmClean: @escaping ([RelatedAppData]) -> Void,
-        onDismiss: @escaping () -> Void
+        onConfirmClean: @escaping ([RelatedAppData]) -> Void
     ) {
         self.event = event
         self.onConfirmClean = onConfirmClean
-        self.onDismiss = onDismiss
         _selectedURLs = State(initialValue: Set(event.leftovers.map(\.url)))
     }
 
@@ -64,24 +62,12 @@ struct AppLeftoverPromptView: View {
 
             ScrollView {
                 VStack(spacing: 0) {
-                    ForEach(event.leftovers, id: \.url) { leftover in
+                    ForEach(event.leftovers, id: \.rowID) { leftover in
                         LeftoverItemRow(
                             leftover: leftover,
-                            isSelected: selectedURLs.contains(leftover.url),
-                            toggleSelection: {
-                                if selectedURLs.contains(leftover.url) {
-                                    selectedURLs.remove(leftover.url)
-                                } else {
-                                    selectedURLs.insert(leftover.url)
-                                }
-                            },
-                            revealInFinder: {
-                                NSWorkspace.shared.activateFileViewerSelecting([leftover.url])
-                            }
+                            selectedURLs: $selectedURLs,
+                            showDivider: leftover != event.leftovers.last
                         )
-                        if leftover != event.leftovers.last {
-                            Divider().padding(.leading, 38)
-                        }
                     }
                 }
                 .cleanerSubtleSurface()
@@ -89,13 +75,16 @@ struct AppLeftoverPromptView: View {
             .frame(maxHeight: 280)
 
             HStack {
-                Button("Keep All", action: onDismiss)
-                    .keyboardShortcut(.cancelAction)
+                Button("Keep All") {
+                    dismiss()
+                }
+                .keyboardShortcut(.cancelAction)
 
                 Spacer()
 
                 Button {
                     onConfirmClean(selectedLeftovers)
+                    dismiss()
                 } label: {
                     Label("Move \(ByteCountFormatter.cleanerString(from: selectedBytes)) to Trash", systemImage: "trash")
                 }
@@ -109,60 +98,77 @@ struct AppLeftoverPromptView: View {
     }
 }
 
+private extension Set {
+    subscript(containsMember member: Element) -> Bool {
+        get { contains(member) }
+        set {
+            if newValue {
+                insert(member)
+            } else {
+                remove(member)
+            }
+        }
+    }
+}
+
 private struct LeftoverItemRow: View {
     let leftover: RelatedAppData
-    let isSelected: Bool
-    let toggleSelection: () -> Void
-    let revealInFinder: () -> Void
+    @Binding var selectedURLs: Set<URL>
+    let showDivider: Bool
 
     var body: some View {
-        HStack(spacing: 12) {
-            Toggle("", isOn: Binding(
-                get: { isSelected },
-                set: { _ in toggleSelection() }
-            ))
-            .labelsHidden()
-            .toggleStyle(.checkbox)
-            .controlSize(.regular)
-            .accessibilityLabel("Select \(leftover.kind)")
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Toggle("", isOn: $selectedURLs[containsMember: leftover.url])
+                    .labelsHidden()
+                    .toggleStyle(.checkbox)
+                    .controlSize(.regular)
+                    .accessibilityLabel("Select \(leftover.kind)")
 
-            Image(systemName: iconName(for: leftover.kind))
-                .foregroundStyle(.secondary)
-                .frame(width: 18)
+                Image(systemName: iconName(for: leftover.kind))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 18)
 
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(leftover.kind)
-                        .font(.subheadline.weight(.medium))
-                    Text("· \(leftover.url.lastPathComponent)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(leftover.kind)
+                            .font(.subheadline.weight(.medium))
+                        Text("· \(leftover.url.lastPathComponent)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    Text(leftover.url.path(percentEncoded: false))
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.tertiary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
-                Text(leftover.url.path(percentEncoded: false))
-                    .font(.caption2.monospaced())
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            .layoutPriority(1)
+                .layoutPriority(1)
 
-            Spacer(minLength: 8)
+                Spacer(minLength: 8)
 
-            Text(ByteCountFormatter.cleanerString(from: leftover.sizeBytes))
-                .font(.caption.monospacedDigit())
+                Text(ByteCountFormatter.cleanerString(from: leftover.sizeBytes))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([leftover.url])
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                }
+                .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
-
-            Button(action: revealInFinder) {
-                Image(systemName: "magnifyingglass")
+                .help("Reveal in Finder")
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .help("Reveal in Finder")
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+
+            if showDivider {
+                Divider().padding(.leading, 38)
+            }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
     }
 
     private func iconName(for kind: String) -> String {

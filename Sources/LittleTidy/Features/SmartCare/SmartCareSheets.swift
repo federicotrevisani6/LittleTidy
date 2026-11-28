@@ -7,7 +7,7 @@ import SwiftUI
 /// separate from every other cleanup flow and Cancel is its default.
 struct TrashEmptySheet: View {
     @ObservedObject var store: ScanReviewStore
-    @Binding var isPresented: Bool
+    @Environment(\.dismiss) private var dismiss
 
     private var preview: TrashEmptyPreview? { store.trashPreview }
 
@@ -29,9 +29,9 @@ struct TrashEmptySheet: View {
                     Text("Emptying the Trash…")
                 }
             } else if let result = store.trashEmptyResult {
-                resultView(result)
+                TrashEmptyResultView(result: result)
             } else if let preview {
-                confirmView(preview)
+                TrashEmptyConfirmView(preview: preview)
             }
 
             HStack {
@@ -55,10 +55,14 @@ struct TrashEmptySheet: View {
 
     private func close() {
         store.trashEmptyResult = nil
-        isPresented = false
+        dismiss()
     }
+}
 
-    private func confirmView(_ preview: TrashEmptyPreview) -> some View {
+private struct TrashEmptyConfirmView: View {
+    let preview: TrashEmptyPreview
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("\(preview.items.count) items, \(ByteCountFormatter.cleanerString(from: preview.totalBytes)). This cannot be undone.")
                 .fontWeight(.semibold)
@@ -72,7 +76,7 @@ struct TrashEmptySheet: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(preview.items.prefix(12)) { item in
+                    ForEach(preview.items.prefix(12), id: \.rowID) { item in
                         HStack {
                             Text(item.url.lastPathComponent).lineLimit(1).truncationMode(.middle)
                             if item.isFromLastCleanup {
@@ -100,8 +104,12 @@ struct TrashEmptySheet: View {
                 .foregroundStyle(Color.cleanerSecondaryText)
         }
     }
+}
 
-    private func resultView(_ result: TrashEmptyResult) -> some View {
+private struct TrashEmptyResultView: View {
+    let result: TrashEmptyResult
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let blocked = result.blockedReason {
                 Label(blocked, systemImage: "hand.raised").foregroundStyle(Color.cleanerWarningText)
@@ -130,37 +138,58 @@ struct TrashEmptySheet: View {
 /// removed for good, what moves to the Trash, and what is left out and why.
 struct CleanAllSafeSheet: View {
     @ObservedObject var store: ScanReviewStore
-    @Binding var isPresented: Bool
+    @Environment(\.dismiss) private var dismiss
     let emptyTrash: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if let summary = store.cleanAllSummary {
-                CleanupSummaryView(summary: summary, store: store, emptyTrash: emptyTrash, close: { close() })
+                CleanupSummaryView(
+                    summary: summary,
+                    store: store,
+                    emptyTrash: {
+                        emptyTrash()
+                        dismiss()
+                    },
+                    close: { dismiss() }
+                )
             } else if store.isCleaningDeveloperStorage {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text("Cleaning…")
                 }
             } else if let plan = store.cleanAllPlan {
-                confirmView(plan)
+                CleanAllConfirmView(
+                    plan: plan,
+                    onCancel: { dismiss() },
+                    onConfirm: { store.confirmCleanAllSafe() }
+                )
             }
         }
         .padding(24)
         .frame(width: 600)
     }
+}
 
-    private func close() { isPresented = false }
+private struct CleanAllPermanentRow: Identifiable {
+    let id: Int
+    let text: String
+    let count: Int
+    let bytes: Int64
+}
 
-    // MARK: Confirm
+private struct CleanAllConfirmView: View {
+    let plan: SmartCareCleanPlan
+    let onCancel: () -> Void
+    let onConfirm: () -> Void
 
-    private func confirmView(_ plan: SmartCareCleanPlan) -> some View {
+    var body: some View {
         let permanent = plan.irreversibleItems
         let permanentBytes = permanent.reduce(Int64(0)) { $0 + $1.bytes }
         let reversible = plan.items.filter { !$0.isIrreversibleCleanup }
         let total = ByteCountFormatter.cleanerString(from: plan.totalBytes)
 
-        return VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 14) {
             Text("Clean \(total) safely?").font(.title2.weight(.semibold))
             Text("\(plan.itemCount == 1 ? "1 item" : "\(plan.itemCount) items") LittleTidy considers safe to rebuild. Nothing else is touched, and the Trash is not emptied.")
                 .font(.callout)
@@ -173,7 +202,7 @@ struct CleanAllSafeSheet: View {
                             .font(.headline)
                             .foregroundStyle(Color.cleanerDangerText)
                         Text("These cannot be restored.").font(.callout)
-                        ForEach(permanentRows(permanent), id: \.text) { row in
+                        ForEach(permanentRows(permanent)) { row in
                             HStack {
                                 Text(row.text).font(.callout)
                                 Spacer()
@@ -221,7 +250,7 @@ struct CleanAllSafeSheet: View {
                             .font(.headline)
                             .foregroundStyle(Color.cleanerWarningText)
                         Text("Not part of the total above.").font(.callout)
-                        ForEach(plan.skipped.prefix(4)) { item in
+                        ForEach(plan.skipped.prefix(4), id: \.rowID) { item in
                             Text("\(item.name): \(item.reason)")
                                 .font(.subheadline)
                                 .foregroundStyle(Color.cleanerSecondaryText)
@@ -241,10 +270,8 @@ struct CleanAllSafeSheet: View {
 
             HStack {
                 Spacer()
-                Button("Cancel") { close() }.keyboardShortcut(.cancelAction)
-                Button {
-                    store.confirmCleanAllSafe()
-                } label: {
+                Button("Cancel", action: onCancel).keyboardShortcut(.cancelAction)
+                Button(action: onConfirm) {
                     HStack(spacing: 6) {
                         if !permanent.isEmpty { Image(systemName: "exclamationmark.triangle.fill") }
                         Text(permanent.isEmpty
@@ -259,18 +286,20 @@ struct CleanAllSafeSheet: View {
         }
     }
 
-    private struct PermanentRow { let text: String; let count: Int; let bytes: Int64 }
-
-    private func permanentRows(_ items: [DeveloperStorageItem]) -> [PermanentRow] {
-        func text(_ item: DeveloperStorageItem) -> String {
+    private func permanentRows(_ items: [DeveloperStorageItem]) -> [CleanAllPermanentRow] {
+        func bucket(_ item: DeveloperStorageItem) -> (Int, String) {
             switch item.cleanupMechanism {
-            case .simctl, .xcodeManaged: "Simulators, removed with Apple's simctl"
-            case .homebrewCleanup: "Homebrew downloads and old versions, removed with brew"
-            default: "Items that are downloaded again when needed"
+            case .simctl, .xcodeManaged: (0, "Simulators, removed with Apple's simctl")
+            case .homebrewCleanup: (1, "Homebrew downloads and old versions, removed with brew")
+            case .homebrewAutoremove: (2, "Unused Homebrew dependencies, removed with brew autoremove")
+            default: (3, "Items that are downloaded again when needed")
             }
         }
-        return Dictionary(grouping: items, by: text)
-            .map { PermanentRow(text: $0.key, count: $0.value.count, bytes: $0.value.reduce(0) { $0 + $1.bytes }) }
+        return Dictionary(grouping: items, by: { bucket($0).0 })
+            .map { key, group in
+                let text = bucket(group[0]).1
+                return CleanAllPermanentRow(id: key, text: text, count: group.count, bytes: group.reduce(0) { $0 + $1.bytes })
+            }
             .sorted { $0.bytes > $1.bytes }
     }
 }
@@ -310,47 +339,121 @@ struct CleanupSummaryView: View {
             }
 
             if summary.removedCount > 0 {
-                panels
-                if !summary.lines.isEmpty { cardLines }
+                CleanupSummaryPanels(summary: summary, store: store, emptyTrash: emptyTrash)
+                if !summary.lines.isEmpty {
+                    CleanupSummaryCardLines(lines: summary.lines)
+                }
             }
             if !summary.skipped.isEmpty {
-                problemPanel("Skipped", summary.skipped, symbol: "hand.raised", tint: Color.cleanerWarningText,
-                             footnote: "Nothing was changed for these.")
+                CleanupSummaryProblemPanel(
+                    title: "Skipped",
+                    items: summary.skipped,
+                    symbol: "hand.raised",
+                    tint: Color.cleanerWarningText,
+                    footnote: "Nothing was changed for these."
+                )
             }
             if !summary.failed.isEmpty {
-                problemPanel("Failed", summary.failed, symbol: "exclamationmark.triangle.fill", tint: Color.cleanerDangerText, footnote: nil)
+                CleanupSummaryProblemPanel(
+                    title: "Failed",
+                    items: summary.failed,
+                    symbol: "exclamationmark.triangle.fill",
+                    tint: Color.cleanerDangerText,
+                    footnote: nil
+                )
             }
-            restoreSection
-            actions
+            CleanupSummaryRestoreSection(
+                restoreResult: store.restoreResult,
+                irreversibleCount: summary.irreversibleCount
+            )
+            CleanupSummaryActions(
+                showsDeveloperLink: showsDeveloperLink,
+                openDeveloperStorage: {
+                    close()
+                    store.selectedSection = .developerStorage
+                },
+                close: close
+            )
         }
     }
+}
 
-    // MARK: Number panels
+private struct CleanupSummaryPanels: View {
+    let summary: CleanupSummary
+    @ObservedObject var store: ScanReviewStore
+    let emptyTrash: () -> Void
 
-    private var panels: some View {
+    var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            numberPanel(symbol: "checkmark.circle.fill", tint: Color.cleanerSuccess, textTint: Color.cleanerSuccessText,
-                        title: "Freed now", bytes: summary.freedNowBytes,
-                        text: "Removed for good and available on your disk now.")
+            CleanupSummaryNumberPanel(
+                symbol: "checkmark.circle.fill",
+                tint: Color.cleanerSuccess,
+                textTint: Color.cleanerSuccessText,
+                title: "Freed now",
+                bytes: summary.freedNowBytes,
+                text: "Removed for good and available on your disk now."
+            )
             if summary.inTrashBytes > 0 {
-                numberPanel(symbol: "trash", tint: Color(nsColor: .systemGray), textTint: Color.cleanerSecondaryText,
-                            title: "In the Trash", bytes: summary.inTrashBytes,
-                            text: "Moved, not freed yet. The space comes back when you empty the Trash.") {
-                    inTrashActions
+                CleanupSummaryNumberPanel(
+                    symbol: "trash",
+                    tint: Color(nsColor: .systemGray),
+                    textTint: Color.cleanerSecondaryText,
+                    title: "In the Trash",
+                    bytes: summary.inTrashBytes,
+                    text: "Moved, not freed yet. The space comes back when you empty the Trash."
+                ) {
+                    CleanupSummaryInTrashActions(
+                        restorableCount: summary.restorable.count,
+                        hasRestoreResult: store.restoreResult != nil,
+                        isRestoring: store.isRestoring,
+                        restoreLastCleanup: { store.restoreLastCleanup() },
+                        openTrash: { store.openTrash() },
+                        emptyTrash: emptyTrash
+                    )
                 }
             }
             if let held = summary.heldBySnapshotBytes {
-                numberPanel(symbol: "clock.arrow.circlepath", tint: Color.cleanerWarning, textTint: Color.cleanerWarningText,
-                            title: "Held by a snapshot", bytes: held,
-                            text: "Time Machine still keeps a copy of these removed files. macOS releases it when it needs the space.")
+                CleanupSummaryNumberPanel(
+                    symbol: "clock.arrow.circlepath",
+                    tint: Color.cleanerWarning,
+                    textTint: Color.cleanerWarningText,
+                    title: "Held by a snapshot",
+                    bytes: held,
+                    text: "Time Machine still keeps a copy of these removed files. macOS releases it when it needs the space."
+                )
             }
         }
     }
+}
 
-    private func numberPanel(
-        symbol: String, tint: Color, textTint: Color, title: String, bytes: Int64, text: String,
-        @ViewBuilder actions: () -> some View = { EmptyView() }
-    ) -> some View {
+private struct CleanupSummaryNumberPanel<Actions: View>: View {
+    let symbol: String
+    let tint: Color
+    let textTint: Color
+    let title: String
+    let bytes: Int64
+    let text: String
+    @ViewBuilder let actions: Actions
+
+    init(
+        symbol: String,
+        tint: Color,
+        textTint: Color,
+        title: String,
+        bytes: Int64,
+        text: String,
+        @ViewBuilder actions: () -> Actions = { EmptyView() }
+    ) {
+        self.symbol = symbol
+        self.tint = tint
+        self.textTint = textTint
+        self.title = title
+        self.bytes = bytes
+        self.text = text
+        self.actions = actions()
+    }
+
+    var body: some View {
         SmartCarePanel {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
@@ -359,23 +462,29 @@ struct CleanupSummaryView: View {
                 }
                 SmartCareNumber(bytes: bytes, size: 26)
                 Text(text).font(.subheadline).foregroundStyle(Color.cleanerSecondaryText)
-                actions()
+                actions
             }
         }
     }
+}
 
-    @ViewBuilder
-    private var inTrashActions: some View {
+private struct CleanupSummaryInTrashActions: View {
+    let restorableCount: Int
+    let hasRestoreResult: Bool
+    let isRestoring: Bool
+    let restoreLastCleanup: () -> Void
+    let openTrash: () -> Void
+    let emptyTrash: () -> Void
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if !summary.restorable.isEmpty, store.restoreResult == nil {
-                Button {
-                    store.restoreLastCleanup()
-                } label: {
-                    Label(summary.restorable.count == 1 ? "Restore" : "Restore All", systemImage: "arrow.uturn.backward")
+            if restorableCount > 0, !hasRestoreResult {
+                Button(action: restoreLastCleanup) {
+                    Label(restorableCount == 1 ? "Restore" : "Restore All", systemImage: "arrow.uturn.backward")
                 }
-                .disabled(store.isRestoring)
+                .disabled(isRestoring)
             }
-            Button("Open Trash") { store.openTrash() }
+            Button("Open Trash", action: openTrash)
             Divider()
             Button(role: .destructive, action: emptyTrash) {
                 Label("Empty Trash…", systemImage: "trash").foregroundStyle(Color.cleanerDangerText)
@@ -384,13 +493,15 @@ struct CleanupSummaryView: View {
         .buttonStyle(.bordered)
         .controlSize(.small)
     }
+}
 
-    // MARK: Lists
+private struct CleanupSummaryCardLines: View {
+    let lines: [CleanupSummary.CardLine]
 
-    private var cardLines: some View {
+    var body: some View {
         SmartCarePanel {
             VStack(spacing: 0) {
-                ForEach(summary.lines) { line in
+                ForEach(lines) { line in
                     HStack {
                         Text(line.cardID.title)
                         Spacer()
@@ -402,19 +513,27 @@ struct CleanupSummaryView: View {
                     }
                     .font(.callout)
                     .padding(.vertical, 6)
-                    if line.id != summary.lines.last?.id { Divider() }
+                    if line.id != lines.last?.id { Divider() }
                 }
             }
         }
     }
+}
 
-    private func problemPanel(_ title: String, _ items: [CleanupSummary.Problem], symbol: String, tint: Color, footnote: String?) -> some View {
+private struct CleanupSummaryProblemPanel: View {
+    let title: String
+    let items: [CleanupSummary.Problem]
+    let symbol: String
+    let tint: Color
+    let footnote: String?
+
+    var body: some View {
         SmartCarePanel {
             VStack(alignment: .leading, spacing: 6) {
                 Label("\(items.count) \(title.lowercased())", systemImage: symbol)
                     .font(.headline)
                     .foregroundStyle(tint)
-                ForEach(items.prefix(4)) { item in
+                ForEach(items.prefix(4), id: \.rowID) { item in
                     Text("\(item.name): \(item.reason)")
                         .font(.subheadline)
                         .foregroundStyle(Color.cleanerSecondaryText)
@@ -429,37 +548,44 @@ struct CleanupSummaryView: View {
             }
         }
     }
+}
 
-    @ViewBuilder
-    private var restoreSection: some View {
-        if let restore = store.restoreResult {
+private struct CleanupSummaryRestoreSection: View {
+    let restoreResult: TrashRestoreResult?
+    let irreversibleCount: Int
+
+    var body: some View {
+        if let restore = restoreResult {
             VStack(alignment: .leading, spacing: 3) {
                 Label(restore.restored.count == 1 ? "1 item put back." : "\(restore.restored.count) items put back.",
                       systemImage: "arrow.uturn.backward.circle")
                     .foregroundStyle(Color.cleanerSuccessText)
-                ForEach(Array(restore.notRestored.prefix(4)), id: \.name) { issue in
+                ForEach(Array(restore.notRestored.prefix(4)), id: \.rowID) { issue in
                     Text("\(issue.name): \(issue.reason)")
                         .font(.subheadline)
                         .foregroundStyle(Color.cleanerSecondaryText)
                 }
             }
-        } else if summary.irreversibleCount > 0 {
-            Text(summary.irreversibleCount == 1
+        } else if irreversibleCount > 0 {
+            Text(irreversibleCount == 1
                  ? "1 removed item cannot be restored. It was removed through its own tool, not moved to the Trash."
-                 : "\(summary.irreversibleCount) removed items cannot be restored. They were removed through their own tools, not moved to the Trash.")
+                 : "\(irreversibleCount) removed items cannot be restored. They were removed through their own tools, not moved to the Trash.")
                 .font(.subheadline)
                 .foregroundStyle(Color.cleanerSecondaryText)
         }
     }
+}
 
-    private var actions: some View {
+private struct CleanupSummaryActions: View {
+    let showsDeveloperLink: Bool
+    let openDeveloperStorage: () -> Void
+    let close: () -> Void
+
+    var body: some View {
         HStack {
             Spacer()
             if showsDeveloperLink {
-                Button("Open Developer Storage") {
-                    close()
-                    store.selectedSection = .developerStorage
-                }
+                Button("Open Developer Storage", action: openDeveloperStorage)
             }
             Button("Done", action: close).keyboardShortcut(.defaultAction)
         }

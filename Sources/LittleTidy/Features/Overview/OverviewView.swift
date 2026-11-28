@@ -5,43 +5,53 @@ import SwiftUI
 struct OverviewView: View {
     @ObservedObject var store: ScanReviewStore
 
-    private var totalReclaimableBytes: Int64 {
-        fileCleanupBytes + store.recommendedDeveloperReclaimableBytes
-    }
-
-    private var fileCleanupBytes: Int64 {
-        store.reclaimableBytes(for: .cache) + store.reclaimableBytes(for: .duplicate)
-    }
-
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                // MARK: - Header & Status
-                overviewHeader
+                OverviewHeaderView(store: store)
 
-                // MARK: - Storage Capacity Breakdown Bar
-                storageBreakdownBar
+                OverviewStorageBreakdownBar(store: store)
 
-                // MARK: - Permission Warnings (if any)
                 if !store.permissionReadinessItems.isEmpty && store.hasPermissionWarnings {
                     PermissionBanner(items: store.permissionReadinessItems)
                 }
 
-                // MARK: - Category Breakdown Table
-                categoryBreakdownSection
+                OverviewCategoryBreakdownSection(store: store)
 
-                // MARK: - Largest Folders Preview
                 if !store.folderUsage.isEmpty {
-                    largestFoldersSection
+                    OverviewLargestFoldersSection(store: store)
                 }
             }
             .padding(24)
         }
     }
+}
 
-    // MARK: - Header
+// MARK: - Header
 
-    private var overviewHeader: some View {
+private struct OverviewHeaderView: View {
+    @ObservedObject var store: ScanReviewStore
+
+    private var fileCleanupBytes: Int64 {
+        store.reclaimableBytes(for: .cache) + store.reclaimableBytes(for: .duplicate)
+    }
+
+    private var totalReclaimableBytes: Int64 {
+        fileCleanupBytes + store.recommendedDeveloperReclaimableBytes
+    }
+
+    private var recommendationSummary: String {
+        let formattedTotal = ByteCountFormatter.cleanerString(from: totalReclaimableBytes)
+        if fileCleanupBytes > 0, store.recommendedDeveloperReclaimableBytes > 0 {
+            return "\(formattedTotal) recommended across file cleanup and developer storage."
+        }
+        if store.recommendedDeveloperReclaimableBytes > 0 {
+            return "\(formattedTotal) recommended in developer storage. Review it before cleaning."
+        }
+        return "\(formattedTotal) recommended across caches and verified duplicates."
+    }
+
+    var body: some View {
         HStack(alignment: .center, spacing: 16) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("System Storage Overview")
@@ -69,7 +79,11 @@ struct OverviewView: View {
             Spacer()
 
             if !store.isScanning {
-                recommendedCleanupAction
+                OverviewRecommendedCleanupAction(
+                    fileCleanupBytes: fileCleanupBytes,
+                    developerBytes: store.recommendedDeveloperReclaimableBytes,
+                    store: store
+                )
             }
 
             Button {
@@ -83,16 +97,21 @@ struct OverviewView: View {
             .buttonStyle(.bordered)
         }
     }
+}
 
-    @ViewBuilder
-    private var recommendedCleanupAction: some View {
-        if fileCleanupBytes > 0, store.recommendedDeveloperReclaimableBytes > 0 {
+private struct OverviewRecommendedCleanupAction: View {
+    let fileCleanupBytes: Int64
+    let developerBytes: Int64
+    @ObservedObject var store: ScanReviewStore
+
+    var body: some View {
+        if fileCleanupBytes > 0, developerBytes > 0 {
             Menu {
                 Button {
                     store.selectedSection = .developerStorage
                 } label: {
                     Label(
-                        "Developer Storage · \(ByteCountFormatter.cleanerString(from: store.recommendedDeveloperReclaimableBytes))",
+                        "Developer Storage · \(ByteCountFormatter.cleanerString(from: developerBytes))",
                         systemImage: "hammer"
                     )
                 }
@@ -111,12 +130,12 @@ struct OverviewView: View {
             }
             .menuStyle(.borderlessButton)
             .buttonStyle(.borderedProminent)
-        } else if store.recommendedDeveloperReclaimableBytes > 0 {
+        } else if developerBytes > 0 {
             Button {
                 store.selectedSection = .developerStorage
             } label: {
                 Label(
-                    "Review Developer Cleanup (\(ByteCountFormatter.cleanerString(from: store.recommendedDeveloperReclaimableBytes)))",
+                    "Review Developer Cleanup (\(ByteCountFormatter.cleanerString(from: developerBytes)))",
                     systemImage: "hammer"
                 )
             }
@@ -134,21 +153,14 @@ struct OverviewView: View {
             .buttonStyle(.borderedProminent)
         }
     }
+}
 
-    private var recommendationSummary: String {
-        let formattedTotal = ByteCountFormatter.cleanerString(from: totalReclaimableBytes)
-        if fileCleanupBytes > 0, store.recommendedDeveloperReclaimableBytes > 0 {
-            return "\(formattedTotal) recommended across file cleanup and developer storage."
-        }
-        if store.recommendedDeveloperReclaimableBytes > 0 {
-            return "\(formattedTotal) recommended in developer storage. Review it before cleaning."
-        }
-        return "\(formattedTotal) recommended across caches and verified duplicates."
-    }
+// MARK: - Segmented Storage Bar
 
-    // MARK: - Segmented Storage Bar
+private struct OverviewStorageBreakdownBar: View {
+    @ObservedObject var store: ScanReviewStore
 
-    private var storageBreakdownBar: some View {
+    var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Storage Breakdown")
@@ -159,7 +171,6 @@ struct OverviewView: View {
                     .foregroundStyle(.secondary)
             }
 
-            // Segmented Bar
             GeometryReader { geometry in
                 let total = max(1, Double(store.scannedBytes + store.totalDeveloperBytes))
                 let devWidth = CGFloat(Double(store.totalDeveloperBytes) / total) * geometry.size.width
@@ -201,7 +212,6 @@ struct OverviewView: View {
             }
             .frame(height: 14)
 
-            // Legend
             HStack(spacing: 16) {
                 LegendItem(color: .blue, title: "Developer", size: store.totalDeveloperBytes)
                 LegendItem(color: .green, title: "Caches", size: store.reclaimableBytes(for: .cache))
@@ -213,10 +223,14 @@ struct OverviewView: View {
         .padding(16)
         .cleanerSurface()
     }
+}
 
-    // MARK: - Category Breakdown Table
+// MARK: - Category Breakdown Table
 
-    private var categoryBreakdownSection: some View {
+private struct OverviewCategoryBreakdownSection: View {
+    @ObservedObject var store: ScanReviewStore
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Categories")
                 .font(.headline)
@@ -295,10 +309,15 @@ struct OverviewView: View {
             .cleanerSurface()
         }
     }
+}
 
-    // MARK: - Largest Folders Section
+// MARK: - Largest Folders Section
 
-    private var largestFoldersSection: some View {
+private struct OverviewLargestFoldersSection: View {
+    @ObservedObject var store: ScanReviewStore
+
+    var body: some View {
+        let topFolders = Array(store.folderUsage.prefix(5))
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("Largest Folders")
@@ -315,7 +334,7 @@ struct OverviewView: View {
             }
 
             VStack(spacing: 0) {
-                ForEach(store.folderUsage.prefix(5), id: \.url) { folder in
+                ForEach(topFolders, id: \.rowID) { folder in
                     HStack(spacing: 12) {
                         Image(systemName: "folder.fill")
                             .foregroundStyle(.secondary)
@@ -350,7 +369,7 @@ struct OverviewView: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 9)
 
-                    if folder.url != store.folderUsage.prefix(5).last?.url {
+                    if folder.id != topFolders.last?.id {
                         Divider()
                     }
                 }

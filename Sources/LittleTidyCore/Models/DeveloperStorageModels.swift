@@ -63,6 +63,7 @@ public enum DeveloperCleanupMechanism: String, Codable, Sendable {
     case simctl
     case xcodeManaged
     case homebrewCleanup
+    case homebrewAutoremove
     case manual
     case unsupported
 }
@@ -77,6 +78,7 @@ public enum CleanupConsequence: String, Codable, Sendable {
 }
 
 public struct DeveloperStorageItem: Identifiable, Codable, Hashable, Sendable {
+    public let rowID: UUID
     public let id: String
     public let category: DeveloperStorageCategory
     public let name: String
@@ -99,6 +101,13 @@ public struct DeveloperStorageItem: Identifiable, Codable, Hashable, Sendable {
     /// private size, a lower bound on the space freed immediately.
     public let minimumReclaimableBytes: Int64?
 
+    private enum CodingKeys: String, CodingKey {
+        case id, category, name, detail, url, bytes, createdAt, modifiedAt
+        case activity, recoverability, cleanupMechanism, consequence
+        case recommendation, recommendationReason, externalIdentifier
+        case isAvailable, minimumReclaimableBytes
+    }
+
     public init(
         id: String,
         category: DeveloperStorageCategory,
@@ -118,6 +127,7 @@ public struct DeveloperStorageItem: Identifiable, Codable, Hashable, Sendable {
         isAvailable: Bool = true,
         minimumReclaimableBytes: Int64? = nil
     ) {
+        self.rowID = StableRowID.uuid(for: id)
         self.id = id
         self.category = category
         self.name = name
@@ -135,6 +145,29 @@ public struct DeveloperStorageItem: Identifiable, Codable, Hashable, Sendable {
         self.externalIdentifier = externalIdentifier
         self.isAvailable = isAvailable
         self.minimumReclaimableBytes = minimumReclaimableBytes.map { min($0, bytes) }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let id = try container.decode(String.self, forKey: .id)
+        self.rowID = StableRowID.uuid(for: id)
+        self.id = id
+        self.category = try container.decode(DeveloperStorageCategory.self, forKey: .category)
+        self.name = try container.decode(String.self, forKey: .name)
+        self.detail = try container.decode(String.self, forKey: .detail)
+        self.url = try container.decodeIfPresent(URL.self, forKey: .url)
+        self.bytes = try container.decode(Int64.self, forKey: .bytes)
+        self.createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt)
+        self.modifiedAt = try container.decodeIfPresent(Date.self, forKey: .modifiedAt)
+        self.activity = try container.decode(StorageActivityState.self, forKey: .activity)
+        self.recoverability = try container.decode(StorageRecoverability.self, forKey: .recoverability)
+        self.cleanupMechanism = try container.decode(DeveloperCleanupMechanism.self, forKey: .cleanupMechanism)
+        self.consequence = try container.decode(CleanupConsequence.self, forKey: .consequence)
+        self.recommendation = try container.decode(StorageRecommendation.self, forKey: .recommendation)
+        self.recommendationReason = try container.decode(String.self, forKey: .recommendationReason)
+        self.externalIdentifier = try container.decodeIfPresent(String.self, forKey: .externalIdentifier)
+        self.isAvailable = try container.decode(Bool.self, forKey: .isAvailable)
+        self.minimumReclaimableBytes = try container.decodeIfPresent(Int64.self, forKey: .minimumReclaimableBytes)
     }
 
     /// The bytes removal is guaranteed to free, falling back to allocated size.
@@ -188,18 +221,41 @@ public struct DeveloperStorageItem: Identifiable, Codable, Hashable, Sendable {
         externalIdentifier?.hasPrefix(ClaudeSessionRegistry.itemIdentifierPrefix) == true
     }
 
+    /// Whether this Simulator device can be wiped with `simctl erase` while
+    /// keeping the device itself (same UDID, model, and runtime).
+    public var canResetSimulator: Bool {
+        category == .simulatorDevices
+            && cleanupMechanism == .simctl
+            && isAvailable
+            && activity != .active
+            && externalIdentifier != nil
+    }
+
+    private var isXcodeOwnedArtifact: Bool {
+        url?.standardizedFileURL.path.contains("/Library/Developer/Xcode/") == true
+    }
+
     /// Items an app may be using at any time, so cleanup always requires a
     /// fresh open-file snapshot showing nothing open inside them.
     public var requiresOpenFileCheck: Bool {
-        isClosedClaudeSession || category == .aiCaches || category == .projectBuildFolders
+        isClosedClaudeSession
+            || category == .aiCaches
+            || category == .projectBuildFolders
+            || (category == .aiGeneratedArtifacts && !isXcodeOwnedArtifact)
     }
 
     /// How a running Xcode affects cleanup of this item.
     public var xcodeActivityRule: XcodeActivityRule {
-        if cleanupMechanism == .homebrewCleanup || isClosedClaudeSession { return .independent }
+        if cleanupMechanism == .homebrewCleanup
+            || cleanupMechanism == .homebrewAutoremove
+            || isClosedClaudeSession {
+            return .independent
+        }
         switch category {
         case .aiCaches, .projectBuildFolders:
             return .independent
+        case .aiGeneratedArtifacts:
+            return isXcodeOwnedArtifact ? .requiresXcodeQuit : .independent
         case .derivedData, .simulatorDevices, .xctestDevices:
             return .openFileCheck
         default:
@@ -233,14 +289,29 @@ public enum XcodeActivityRule: String, Codable, Sendable {
 }
 
 public struct DeveloperStorageAccessIssue: Identifiable, Codable, Hashable, Sendable {
+    public let rowID: UUID
     public let id: String
     public let path: String
     public let message: String
 
+    private enum CodingKeys: String, CodingKey {
+        case id, path, message
+    }
+
     public init(path: String, message: String) {
+        self.rowID = StableRowID.uuid(for: path)
         self.id = path
         self.path = path
         self.message = message
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let id = try container.decode(String.self, forKey: .id)
+        self.rowID = StableRowID.uuid(for: id)
+        self.id = id
+        self.path = try container.decode(String.self, forKey: .path)
+        self.message = try container.decode(String.self, forKey: .message)
     }
 }
 
