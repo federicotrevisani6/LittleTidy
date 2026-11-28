@@ -17,7 +17,6 @@ final class StorageBrowserStore {
 
     // Deep Cleaning state
     var deepCleaningEnabled = false
-    var searchText = ""
     var showHiddenOnly = false
     var stagedPaths: Set<String> = []
     var openFileSnapshot: OpenFileSnapshot?
@@ -56,7 +55,7 @@ final class StorageBrowserStore {
         }
     }
 
-    var filteredEntries: [StorageFolderEntry] {
+    func filteredEntries(matching searchText: String) -> [StorageFolderEntry] {
         entries.filter { entry in
             if showHiddenOnly && !entry.isHidden { return false }
             let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -201,6 +200,7 @@ struct StorageFolderBrowser: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var model = StorageBrowserStore()
+    @State private var searchText = ""
     @State private var showingWorktrees = false
     @State private var showingConfirmSheet = false
 
@@ -288,7 +288,7 @@ struct StorageFolderBrowser: View {
 
                 Spacer()
 
-                TextField("Filter by name…", text: $model.searchText)
+                TextField("Filter by name…", text: $searchText)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 170)
 
@@ -343,20 +343,7 @@ struct StorageFolderBrowser: View {
                 )
             }
 
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
-                    if model.hasLoaded && model.filteredEntries.isEmpty && model.message == nil {
-                        ContentUnavailableView(
-                            model.entries.isEmpty ? "No entries" : "No matching entries",
-                            systemImage: "folder",
-                            description: Text(model.entries.isEmpty ? "This folder is empty." : "Try clearing your search or Hidden-only filter.")
-                        )
-                    }
-                    ForEach(model.filteredEntries, id: \.rowID) { entry in
-                        StorageFolderRow(entry: entry, model: model)
-                    }
-                }
-            }
+            StorageFolderEntriesList(model: model, searchText: searchText)
 
             if model.deepCleaningEnabled && !model.stagedEntries.isEmpty {
                 HStack(spacing: 12) {
@@ -412,6 +399,29 @@ struct StorageFolderBrowser: View {
         panel.prompt = "Explore Folder"
         if panel.runModal() == .OK, let url = panel.url {
             model.switchRoot(to: StorageLocation(name: url.lastPathComponent, path: url.path, explanation: ""))
+        }
+    }
+}
+
+private struct StorageFolderEntriesList: View {
+    let model: StorageBrowserStore
+    let searchText: String
+
+    var body: some View {
+        let entries = model.filteredEntries(matching: searchText)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 10) {
+                if model.hasLoaded && entries.isEmpty && model.message == nil {
+                    ContentUnavailableView(
+                        model.entries.isEmpty ? "No entries" : "No matching entries",
+                        systemImage: "folder",
+                        description: Text(model.entries.isEmpty ? "This folder is empty." : "Try clearing your search or Hidden-only filter.")
+                    )
+                }
+                ForEach(entries, id: \.rowID) { entry in
+                    StorageFolderRow(entry: entry, model: model)
+                }
+            }
         }
     }
 }

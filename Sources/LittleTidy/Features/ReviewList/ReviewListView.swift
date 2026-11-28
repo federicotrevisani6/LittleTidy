@@ -10,11 +10,17 @@ struct ReviewListView: View {
 
     let title: String
     let subtitle: String
-    let items: [ReviewItem]
     var category: CleanupCategory?
     let store: ScanReviewStore
     var headerStyle: HeaderStyle = .large
     @State private var showingCacheSelectionConfirmation = false
+
+    private var baseItems: [ReviewItem] {
+        if let category {
+            return store.items(for: category)
+        }
+        return store.items
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -35,15 +41,15 @@ struct ReviewListView: View {
 
                     ReviewBatchToolbar(
                         store: store,
-                        visibleItems: filteredItems,
                         category: category,
+                        headerStyle: headerStyle,
                         showingCacheSelectionConfirmation: $showingCacheSelectionConfirmation
                     )
 
                     if category == .cache {
                         CacheReviewPanel(
                             store: store,
-                            items: filteredItems,
+                            headerStyle: headerStyle,
                             showingCacheSelectionConfirmation: $showingCacheSelectionConfirmation
                         )
                     }
@@ -87,8 +93,8 @@ struct ReviewListView: View {
             }
 
             ReviewListContent(
-                filteredItems: filteredItems,
                 category: category,
+                headerStyle: headerStyle,
                 hasActiveFilter: hasActiveFilter,
                 store: store
             )
@@ -118,9 +124,9 @@ struct ReviewListView: View {
 
     private var filteredItems: [ReviewItem] {
         guard headerStyle == .large else {
-            return items
+            return baseItems
         }
-        return store.visibleReviewItems(from: items)
+        return store.visibleReviewItems(from: baseItems)
     }
 
     private var hasActiveFilter: Bool {
@@ -146,10 +152,16 @@ private struct LargeFileThresholdButton: View {
 }
 
 private struct ReviewListContent: View {
-    let filteredItems: [ReviewItem]
     let category: CleanupCategory?
+    let headerStyle: ReviewListView.HeaderStyle
     let hasActiveFilter: Bool
     let store: ScanReviewStore
+
+    private var filteredItems: [ReviewItem] {
+        let base = category.map { store.items(for: $0) } ?? store.items
+        guard headerStyle == .large else { return base }
+        return store.visibleReviewItems(from: base)
+    }
 
     private var emptyTitle: String {
         hasActiveFilter ? "No Matching Items" : "No Items Found"
@@ -256,8 +268,14 @@ private struct ReviewSelectionSummary: View {
 
 private struct CacheReviewPanel: View {
     let store: ScanReviewStore
-    let items: [ReviewItem]
+    let headerStyle: ReviewListView.HeaderStyle
     @Binding var showingCacheSelectionConfirmation: Bool
+
+    private var items: [ReviewItem] {
+        let base = store.items(for: .cache)
+        guard headerStyle == .large else { return base }
+        return store.visibleReviewItems(from: base)
+    }
 
     private var preview: BulkSelectionPreview {
         store.reviewedCachesSelectionPreview
@@ -346,9 +364,15 @@ private struct SortPicker: View {
 
 private struct ReviewBatchToolbar: View {
     let store: ScanReviewStore
-    let visibleItems: [ReviewItem]
     let category: CleanupCategory?
+    let headerStyle: ReviewListView.HeaderStyle
     @Binding var showingCacheSelectionConfirmation: Bool
+
+    private var visibleItems: [ReviewItem] {
+        let base = category.map { store.items(for: $0) } ?? store.items
+        guard headerStyle == .large else { return base }
+        return store.visibleReviewItems(from: base)
+    }
 
     private var visibleSafeCount: Int {
         visibleItems.count { $0.confidence == .high && $0.category != .cache }
@@ -369,15 +393,15 @@ private struct ReviewBatchToolbar: View {
                     .pickerStyle(.segmented)
                     .fixedSize()
 
-                ReviewBatchSummary(visibleItems: visibleItems, store: store)
+                ReviewBatchSummary(category: category, headerStyle: headerStyle, store: store)
                     .fixedSize()
 
                 Spacer(minLength: 0)
 
                 ReviewBatchActions(
                     store: store,
-                    visibleItems: visibleItems,
                     category: category,
+                    headerStyle: headerStyle,
                     canSelectSafe: canSelectSafe,
                     showingCacheSelectionConfirmation: $showingCacheSelectionConfirmation
                 )
@@ -396,14 +420,14 @@ private struct ReviewBatchToolbar: View {
                 }
 
                 HStack(spacing: 12) {
-                    ReviewBatchSummary(visibleItems: visibleItems, store: store)
+                    ReviewBatchSummary(category: category, headerStyle: headerStyle, store: store)
 
                     Spacer(minLength: 0)
 
                     ReviewBatchActions(
                         store: store,
-                        visibleItems: visibleItems,
                         category: category,
+                        headerStyle: headerStyle,
                         canSelectSafe: canSelectSafe,
                         showingCacheSelectionConfirmation: $showingCacheSelectionConfirmation
                     )
@@ -431,10 +455,16 @@ private struct ReviewFilterPicker: View {
 
 private struct ReviewBatchActions: View {
     let store: ScanReviewStore
-    let visibleItems: [ReviewItem]
     let category: CleanupCategory?
+    let headerStyle: ReviewListView.HeaderStyle
     let canSelectSafe: Bool
     @Binding var showingCacheSelectionConfirmation: Bool
+
+    private var visibleItems: [ReviewItem] {
+        let base = category.map { store.items(for: $0) } ?? store.items
+        guard headerStyle == .large else { return base }
+        return store.visibleReviewItems(from: base)
+    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -488,11 +518,19 @@ private struct ReviewBatchActions: View {
 }
 
 private struct ReviewBatchSummary: View {
-    let visibleItems: [ReviewItem]
+    let category: CleanupCategory?
+    let headerStyle: ReviewListView.HeaderStyle
     let store: ScanReviewStore
 
+    private var visibleItems: [ReviewItem] {
+        let base = category.map { store.items(for: $0) } ?? store.items
+        guard headerStyle == .large else { return base }
+        return store.visibleReviewItems(from: base)
+    }
+
     var body: some View {
-        Text("\(visibleItems.count) items · \(store.visibleSelectedCount(from: visibleItems)) selected (\(ByteCountFormatter.cleanerString(from: store.visibleSelectedBytes(from: visibleItems))))")
+        let items = visibleItems
+        Text("\(items.count) items · \(store.visibleSelectedCount(from: items)) selected (\(ByteCountFormatter.cleanerString(from: store.visibleSelectedBytes(from: items))))")
             .font(.caption)
             .foregroundStyle(.secondary)
     }
@@ -615,17 +653,21 @@ private struct ReviewRowDetail: View {
                 .foregroundStyle(riskColor)
 
             ReviewRowDetailEvidence(
-                item: item,
+                category: item.category,
+                contentHash: item.contentHash,
+                location: item.location,
+                bundleIdentifier: item.bundleIdentifier,
+                lastOpenedDate: item.lastOpenedDate,
                 includeRelatedAppData: store.includeRelatedAppData
             )
 
             if !item.duplicateCopies.isEmpty {
-                DuplicateCopiesView(item: item, store: store)
+                DuplicateCopiesView(itemID: item.id, store: store)
             } else if !item.relatedData.isEmpty {
-                RelatedDataView(item: item, store: store)
+                RelatedDataView(relatedData: item.relatedData, store: store)
             }
 
-            ReviewRowDetailPlannedEntries(plannedURLs: store.plannedURLs(for: item))
+            ReviewRowDetailPlannedEntries(itemID: item.id, store: store)
 
             HStack(spacing: 10) {
                 Button {
@@ -662,23 +704,27 @@ private struct ReviewRowDetail: View {
 }
 
 private struct ReviewRowDetailEvidence: View {
-    let item: ReviewItem
+    let category: CleanupCategory
+    let contentHash: String?
+    let location: String
+    let bundleIdentifier: String?
+    let lastOpenedDate: Date?
     let includeRelatedAppData: Bool
 
     var body: some View {
-        switch item.category {
+        switch category {
         case .duplicate:
-            if let hash = item.contentHash {
+            if let hash = contentHash {
                 DetailLine(label: "Match", value: "Same size and SHA-256 hash", mono: hash)
             }
         case .largeFile:
-            DetailLine(label: "Location", value: item.location, mono: nil)
+            DetailLine(label: "Location", value: location, mono: nil)
         case .unusedApp:
             VStack(alignment: .leading, spacing: 4) {
-                if let bundleIdentifier = item.bundleIdentifier {
+                if let bundleIdentifier {
                     DetailLine(label: "Bundle", value: bundleIdentifier, mono: nil)
                 }
-                if let lastOpenedDate = item.lastOpenedDate {
+                if let lastOpenedDate {
                     DetailLine(label: "Last opened", value: lastOpenedDate.formatted(date: .abbreviated, time: .omitted), mono: nil)
                 }
                 Text(includeRelatedAppData ? "Related app data is included with this app." : "Related app data stays unless deep uninstall is on.")
@@ -699,7 +745,13 @@ private struct PlannedURLRow: Identifiable {
 }
 
 private struct ReviewRowDetailPlannedEntries: View {
-    let plannedURLs: [URL]
+    let itemID: ReviewItem.ID
+    let store: ScanReviewStore
+
+    private var plannedURLs: [URL] {
+        guard let item = store.items.first(where: { $0.id == itemID }) else { return [] }
+        return store.plannedURLs(for: item)
+    }
 
     private var previewRows: [PlannedURLRow] {
         plannedURLs.prefix(6).enumerated().map { index, url in
@@ -784,74 +836,85 @@ private struct SafetyChip: View {
 }
 
 private struct DuplicateCopiesView: View {
-    let item: ReviewItem
-    @Bindable var store: ScanReviewStore
+    let itemID: ReviewItem.ID
+    let store: ScanReviewStore
 
     var body: some View {
+        let copies = store.items.first(where: { $0.id == itemID })?.duplicateCopies ?? []
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(item.duplicateCopies) { copy in
-                HStack(spacing: 12) {
-                    Toggle("", isOn: $store[duplicateCopySelected: item.id, copyID: copy.id])
-                    .labelsHidden()
-                    .toggleStyle(.checkbox)
-                    .controlSize(.regular)
-                    .disabled(copy.isRecommendedKeep)
-                    .accessibilityLabel(copy.isRecommendedKeep ? "Keep \(copy.url.lastPathComponent)" : (copy.isSelected ? "Deselect \(copy.url.lastPathComponent)" : "Select \(copy.url.lastPathComponent)"))
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 8) {
-                            Text(copy.url.lastPathComponent)
-                                .font(.subheadline.weight(.medium))
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            if copy.isRecommendedKeep {
-                                Label("Keep", systemImage: "checkmark.shield")
-                                    .font(.caption)
-                                    .foregroundStyle(Color.cleanerSuccess)
-                            } else {
-                                Label(copy.isSelected ? "Move to Trash" : "Candidate", systemImage: copy.isSelected ? "trash" : "circle.dashed")
-                                    .font(.caption)
-                                    .foregroundStyle(copy.isSelected ? Color.cleanerWarning : Color.secondary)
-                            }
-                        }
-                        Text(copy.url.deletingLastPathComponent().path(percentEncoded: false))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                    .layoutPriority(1)
-
-                    Spacer()
-
-                    Text(ByteCountFormatter.cleanerString(from: copy.bytes))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    Menu {
-                        Button("Reveal in Finder") { store.revealInFinder(copy) }
-                        Button("Preview") { store.preview(copy) }
-                        Button("Open") { store.open(copy) }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                    }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
-                    .accessibilityLabel("More actions for \(copy.url.lastPathComponent)")
-                }
-                .padding(.vertical, 8)
+            ForEach(copies) { copy in
+                DuplicateCopyRow(itemID: itemID, copy: copy, store: store)
             }
         }
         .padding(.leading, 8)
     }
 }
 
+private struct DuplicateCopyRow: View {
+    let itemID: ReviewItem.ID
+    let copy: DuplicateCopyReview
+    @Bindable var store: ScanReviewStore
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Toggle("", isOn: $store[duplicateCopySelected: itemID, copyID: copy.id])
+            .labelsHidden()
+            .toggleStyle(.checkbox)
+            .controlSize(.regular)
+            .disabled(copy.isRecommendedKeep)
+            .accessibilityLabel(copy.isRecommendedKeep ? "Keep \(copy.url.lastPathComponent)" : (copy.isSelected ? "Deselect \(copy.url.lastPathComponent)" : "Select \(copy.url.lastPathComponent)"))
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 8) {
+                    Text(copy.url.lastPathComponent)
+                        .font(.subheadline.weight(.medium))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if copy.isRecommendedKeep {
+                        Label("Keep", systemImage: "checkmark.shield")
+                            .font(.caption)
+                            .foregroundStyle(Color.cleanerSuccess)
+                    } else {
+                        Label(copy.isSelected ? "Move to Trash" : "Candidate", systemImage: copy.isSelected ? "trash" : "circle.dashed")
+                            .font(.caption)
+                            .foregroundStyle(copy.isSelected ? Color.cleanerWarning : Color.secondary)
+                    }
+                }
+                Text(copy.url.deletingLastPathComponent().path(percentEncoded: false))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .layoutPriority(1)
+
+            Spacer()
+
+            Text(ByteCountFormatter.cleanerString(from: copy.bytes))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Menu {
+                Button("Reveal in Finder") { store.revealInFinder(copy) }
+                Button("Preview") { store.preview(copy) }
+                Button("Open") { store.open(copy) }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .accessibilityLabel("More actions for \(copy.url.lastPathComponent)")
+        }
+        .padding(.vertical, 8)
+    }
+}
+
 private struct RelatedDataView: View {
-    let item: ReviewItem
+    let relatedData: [RelatedAppData]
     @Bindable var store: ScanReviewStore
 
     private var totalBytes: Int64 {
-        item.relatedData.reduce(Int64(0)) { $0 + $1.sizeBytes }
+        relatedData.reduce(Int64(0)) { $0 + $1.sizeBytes }
     }
 
     var body: some View {
@@ -861,7 +924,7 @@ private struct RelatedDataView: View {
                     .toggleStyle(.switch)
                     .controlSize(.small)
                 Spacer()
-                Text("\(item.relatedData.count) items · \(ByteCountFormatter.cleanerString(from: totalBytes))")
+                Text("\(relatedData.count) items · \(ByteCountFormatter.cleanerString(from: totalBytes))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -872,7 +935,7 @@ private struct RelatedDataView: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
 
-            ForEach(item.relatedData, id: \.rowID) { entry in
+            ForEach(relatedData, id: \.rowID) { entry in
                 HStack(spacing: 12) {
                     Image(systemName: "folder")
                         .foregroundStyle(.tertiary)

@@ -26,7 +26,6 @@ struct DetailView: View {
                 ReviewListView(
                     title: "Duplicate Files",
                     subtitle: "Byte-identical copies confirmed by hash.",
-                    items: store.items(for: .duplicate),
                     category: .duplicate,
                     store: store
                 )
@@ -34,7 +33,6 @@ struct DetailView: View {
                 ReviewListView(
                     title: "Large Files",
                     subtitle: "Ranked by size, age, location, and file type.",
-                    items: store.items(for: .largeFile),
                     category: .largeFile,
                     store: store
                 )
@@ -42,7 +40,6 @@ struct DetailView: View {
                 ReviewListView(
                     title: "Applications",
                     subtitle: store.includeRelatedAppData ? "App bundles and matched related app data are included when selected." : "App bundles only. Related app data stays excluded unless deep uninstall is enabled in Settings.",
-                    items: store.items(for: .unusedApp),
                     category: .unusedApp,
                     store: store
                 )
@@ -50,7 +47,6 @@ struct DetailView: View {
                 ReviewListView(
                     title: "Application Caches",
                     subtitle: "Regenerable app and developer caches. Cleared safely to the Trash.",
-                    items: store.items(for: .cache),
                     category: .cache,
                     store: store
                 )

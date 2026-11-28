@@ -55,7 +55,9 @@ struct AppLeftoverPromptView: View {
                 VStack(spacing: 0) {
                     ForEach(event.leftovers, id: \.rowID) { leftover in
                         LeftoverItemRow(
-                            leftover: leftover,
+                            kind: leftover.kind,
+                            url: leftover.url,
+                            sizeBytes: leftover.sizeBytes,
                             deselectedURLs: $deselectedURLs,
                             showDivider: leftover != event.leftovers.last
                         )
@@ -106,34 +108,36 @@ private extension Set {
 }
 
 private struct LeftoverItemRow: View {
-    let leftover: RelatedAppData
+    let kind: String
+    let url: URL
+    let sizeBytes: Int64
     @Binding var deselectedURLs: Set<URL>
     let showDivider: Bool
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Toggle("", isOn: $deselectedURLs[excludesMember: leftover.url])
+                Toggle("", isOn: $deselectedURLs[excludesMember: url])
                     .labelsHidden()
                     .toggleStyle(.checkbox)
                     .controlSize(.regular)
-                    .accessibilityLabel("Select \(leftover.kind)")
+                    .accessibilityLabel("Select \(kind)")
 
-                Image(systemName: iconName(for: leftover.kind))
+                Image(systemName: iconName(for: kind))
                     .foregroundStyle(.secondary)
                     .frame(width: 18)
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text(leftover.kind)
+                        Text(kind)
                             .font(.subheadline.weight(.medium))
-                        Text("· \(leftover.url.lastPathComponent)")
+                        Text("· \(url.lastPathComponent)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
-                    Text(leftover.url.path(percentEncoded: false))
+                    Text(url.path(percentEncoded: false))
                         .font(.caption2.monospaced())
                         .foregroundStyle(.tertiary)
                         .lineLimit(1)
@@ -143,12 +147,12 @@ private struct LeftoverItemRow: View {
 
                 Spacer(minLength: 8)
 
-                Text(ByteCountFormatter.cleanerString(from: leftover.sizeBytes))
+                Text(ByteCountFormatter.cleanerString(from: sizeBytes))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
 
                 Button {
-                    NSWorkspace.shared.activateFileViewerSelecting([leftover.url])
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
                 } label: {
                     Image(systemName: "magnifyingglass")
                 }

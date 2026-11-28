@@ -39,7 +39,7 @@ struct SmartCareView: View {
                     ForEach(SmartCareGroup.allCases) { group in
                         SmartCareGroupSection(
                             group: group,
-                            cards: currentCards.filter { $0.cardID.group == group },
+                            systemCare: systemCare,
                             store: store
                         )
                     }
@@ -345,8 +345,12 @@ extension EnvironmentValues {
 
 private struct SmartCareGroupSection: View {
     let group: SmartCareGroup
-    let cards: [SmartCareCard]
+    let systemCare: SystemCareStore
     let store: ScanReviewStore
+
+    private var cards: [SmartCareCard] {
+        store.smartCareCards(startupItemCount: systemCare.startup.count).filter { $0.cardID.group == group }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {

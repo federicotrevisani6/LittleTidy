@@ -56,7 +56,13 @@ struct DeveloperStorageView: View {
                 }
 
                 if let result = store.developerCleanupResult {
-                    DeveloperStorageCleanupResultBanner(result: result)
+                    DeveloperStorageCleanupResultBanner(
+                        items: result.items,
+                        removedBytes: result.removedBytes,
+                        removedAllocatedBytes: result.removedAllocatedBytes,
+                        measuredFreedBytes: result.measuredFreedBytes,
+                        bytesInTrash: result.bytesInTrash
+                    )
                 }
 
                 if store.snapshotReleasableBytes != nil || store.isReleasingSnapshotSpace
@@ -74,11 +80,9 @@ struct DeveloperStorageView: View {
                     DeveloperStorageEmptyState()
                 } else {
                     ForEach(orderedCategories, id: \.self) { category in
-                        let items = store.developerItems(for: category)
-                        if !items.isEmpty {
+                        if store.developerStorageInventory.items.contains(where: { $0.category == category }) {
                             DeveloperStorageCategorySection(
                                 category: category,
-                                items: items,
                                 store: store,
                                 pendingSimulatorResetItems: $pendingSimulatorResetItems,
                                 showingSimulatorResetConfirmation: $showingSimulatorResetConfirmation
@@ -320,10 +324,13 @@ private struct DeveloperStorageMetric: View {
 
 private struct DeveloperStorageCategorySection: View {
     let category: DeveloperStorageCategory
-    let items: [DeveloperStorageItem]
     let store: ScanReviewStore
     @Binding var pendingSimulatorResetItems: [DeveloperStorageItem]
     @Binding var showingSimulatorResetConfirmation: Bool
+
+    private var items: [DeveloperStorageItem] {
+        store.developerItems(for: category)
+    }
 
     private var resettableSimulators: [DeveloperStorageItem] {
         guard category == .simulatorDevices else { return [] }
@@ -331,6 +338,7 @@ private struct DeveloperStorageCategorySection: View {
     }
 
     var body: some View {
+        let currentItems = items
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
                 Text(category.displayName)
@@ -347,20 +355,20 @@ private struct DeveloperStorageCategorySection: View {
                     .disabled(store.isCleaningDeveloperStorage)
                     .help("Erase content and settings on all shut-down simulators with simctl erase while keeping the devices.")
                 }
-                Text(ByteCountFormatter.cleanerString(from: items.reduce(0) { $0 + $1.bytes }))
+                Text(ByteCountFormatter.cleanerString(from: currentItems.reduce(0) { $0 + $1.bytes }))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
             }
 
             VStack(spacing: 0) {
-                ForEach(items, id: \.rowID) { item in
+                ForEach(currentItems, id: \.rowID) { item in
                     DeveloperStorageItemRow(
-                        item: item,
+                        itemID: item.id,
                         store: store,
                         pendingSimulatorResetItems: $pendingSimulatorResetItems,
                         showingSimulatorResetConfirmation: $showingSimulatorResetConfirmation
                     )
-                    if item.id != items.last?.id {
+                    if item.id != currentItems.last?.id {
                         Divider().padding(.leading, 46)
                     }
                 }
@@ -371,113 +379,110 @@ private struct DeveloperStorageCategorySection: View {
 }
 
 private struct DeveloperStorageItemRow: View {
-    let item: DeveloperStorageItem
+    let itemID: String
     @Bindable var store: ScanReviewStore
     @Binding var pendingSimulatorResetItems: [DeveloperStorageItem]
     @Binding var showingSimulatorResetConfirmation: Bool
 
-    private var isSelected: Bool {
-        store.selectedDeveloperStorageItemIDs.contains(item.id)
-    }
-
-    private var isSelectable: Bool {
-        store.canSelectDeveloperStorageItem(item)
-    }
-
-    private var isBusy: Bool {
-        store.isCleaningDeveloperStorage
+    private var item: DeveloperStorageItem? {
+        store.developerStorageInventory.items.first(where: { $0.id == itemID })
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            if isSelectable {
-                Toggle("Select \(item.name)", isOn: $store[developerStorageSelected: item.id])
-                .labelsHidden()
-                .toggleStyle(.checkbox)
-                .controlSize(.regular)
-                .accessibilityLabel(isSelected ? "Deselect \(item.name)" : "Select \(item.name)")
-                .accessibilityHint("Adds or removes this item from developer storage cleanup.")
-                .help(isSelected ? "Remove from cleanup selection" : "Add to cleanup selection")
-            } else {
-                Image(systemName: item.activity == .active ? "lock.fill" : "nosign")
-                    .foregroundStyle(.secondary)
-                    .frame(width: 16)
-                    .accessibilityLabel(item.activity == .active ? "Protected while active" : "No supported cleanup action")
-                    .help(item.activity == .active ? "Quit or shut down this item before selecting it." : "LittleTidy has no verified cleanup action for this item.")
-            }
-
-            Image(systemName: recommendationIcon)
-                .foregroundStyle(recommendationColor)
-                .frame(width: 22)
-
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 8) {
-                    Text(item.name)
-                        .font(.body.weight(.medium))
-                        .lineLimit(1)
-                    Text(recommendationTitle)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(recommendationColor)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(recommendationColor.opacity(0.12), in: Capsule())
-                }
-                Text(item.detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Text(item.recommendationReason)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
-
-            Spacer(minLength: 12)
-
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(ByteCountFormatter.cleanerString(from: item.bytes))
-                    .font(.body.weight(.semibold))
-                    .monospacedDigit()
-                if item.hasSharedStorage {
-                    Text("≥ \(ByteCountFormatter.cleanerString(from: item.guaranteedReclaimableBytes)) now")
-                        .font(.caption2)
+        if let item {
+            let isSelected = store.selectedDeveloperStorageItemIDs.contains(item.id)
+            let isSelectable = store.canSelectDeveloperStorageItem(item)
+            let isBusy = store.isCleaningDeveloperStorage
+            HStack(spacing: 12) {
+                if isSelectable {
+                    Toggle("Select \(item.name)", isOn: $store[developerStorageSelected: item.id])
+                    .labelsHidden()
+                    .toggleStyle(.checkbox)
+                    .controlSize(.regular)
+                    .accessibilityLabel(isSelected ? "Deselect \(item.name)" : "Select \(item.name)")
+                    .accessibilityHint("Adds or removes this item from developer storage cleanup.")
+                    .help(isSelected ? "Remove from cleanup selection" : "Add to cleanup selection")
+                } else {
+                    Image(systemName: item.activity == .active ? "lock.fill" : "nosign")
                         .foregroundStyle(.secondary)
+                        .frame(width: 16)
+                        .accessibilityLabel(item.activity == .active ? "Protected while active" : "No supported cleanup action")
+                        .help(item.activity == .active ? "Quit or shut down this item before selecting it." : "LittleTidy has no verified cleanup action for this item.")
+                }
+
+                Image(systemName: recommendationIcon(for: item.recommendation))
+                    .foregroundStyle(recommendationColor(for: item.recommendation))
+                    .frame(width: 22)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text(item.name)
+                            .font(.body.weight(.medium))
+                            .lineLimit(1)
+                        Text(recommendationTitle(for: item.recommendation))
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(recommendationColor(for: item.recommendation))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(recommendationColor(for: item.recommendation).opacity(0.12), in: Capsule())
+                    }
+                    Text(item.detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Text(item.recommendationReason)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+
+                Spacer(minLength: 12)
+
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(ByteCountFormatter.cleanerString(from: item.bytes))
+                        .font(.body.weight(.semibold))
                         .monospacedDigit()
-                        .help("Part of this item is shared with APFS clones or held by a Time Machine local snapshot. Removing it frees at least this much right away; the rest is freed when the clones are gone or macOS purges the snapshot.")
+                    if item.hasSharedStorage {
+                        Text("≥ \(ByteCountFormatter.cleanerString(from: item.guaranteedReclaimableBytes)) now")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                            .help("Part of this item is shared with APFS clones or held by a Time Machine local snapshot. Removing it frees at least this much right away; the rest is freed when the clones are gone or macOS purges the snapshot.")
+                    }
                 }
-            }
-            .frame(minWidth: 76, alignment: .trailing)
+                .frame(minWidth: 76, alignment: .trailing)
 
-            if item.canResetSimulator {
-                Button {
-                    pendingSimulatorResetItems = [item]
-                    showingSimulatorResetConfirmation = true
-                } label: {
-                    Label("Reset", systemImage: "arrow.counterclockwise")
+                if item.canResetSimulator {
+                    Button {
+                        pendingSimulatorResetItems = [item]
+                        showingSimulatorResetConfirmation = true
+                    } label: {
+                        Label("Reset", systemImage: "arrow.counterclockwise")
+                    }
+                    .controlSize(.small)
+                    .disabled(isBusy)
+                    .help("Erase content and settings with simctl erase while keeping this simulator device")
+                    .accessibilityLabel("Reset \(item.name)")
                 }
-                .controlSize(.small)
-                .disabled(isBusy)
-                .help("Erase content and settings with simctl erase while keeping this simulator device")
-                .accessibilityLabel("Reset \(item.name)")
-            }
 
-            if let url = item.url, FileManager.default.fileExists(atPath: url.path) {
-                Button {
-                    NSWorkspace.shared.activateFileViewerSelecting([url])
-                } label: {
-                    Image(systemName: "magnifyingglass")
+                if let url = item.url, FileManager.default.fileExists(atPath: url.path) {
+                    Button {
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                    } label: {
+                        Image(systemName: "magnifyingglass")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Reveal in Finder")
+                    .accessibilityLabel("Reveal \(item.name) in Finder")
                 }
-                .buttonStyle(.borderless)
-                .help("Reveal in Finder")
-                .accessibilityLabel("Reveal \(item.name) in Finder")
             }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
     }
 
-    private var recommendationTitle: String {
-        switch item.recommendation {
+    private func recommendationTitle(for recommendation: StorageRecommendation) -> String {
+        switch recommendation {
         case .recommended: "Recommended"
         case .review: "Review"
         case .protected: "Protected"
@@ -485,8 +490,8 @@ private struct DeveloperStorageItemRow: View {
         }
     }
 
-    private var recommendationIcon: String {
-        switch item.recommendation {
+    private func recommendationIcon(for recommendation: StorageRecommendation) -> String {
+        switch recommendation {
         case .recommended: "checkmark.seal.fill"
         case .review: "eye.fill"
         case .protected: "lock.shield.fill"
@@ -494,8 +499,8 @@ private struct DeveloperStorageItemRow: View {
         }
     }
 
-    private var recommendationColor: Color {
-        switch item.recommendation {
+    private func recommendationColor(for recommendation: StorageRecommendation) -> Color {
+        switch recommendation {
         case .recommended: .cleanerSuccess
         case .review: .cleanerWarning
         case .protected: .cleanerInfo
@@ -666,18 +671,23 @@ private struct DeveloperStorageSnapshotReleasePanel: View {
 }
 
 private struct DeveloperStorageCleanupResultBanner: View {
-    let result: DeveloperStorageCleanupResult
+    let items: [DeveloperStorageCleanupResultItem]
+    let removedBytes: Int64
+    let removedAllocatedBytes: Int64
+    let measuredFreedBytes: Int64?
+    let bytesInTrash: Int64
 
     var body: some View {
-        let removed = result.items.count { $0.status == .removed }
-        let skipped = result.items.count { $0.status == .skipped }
-        let failed = result.items.count { $0.status == .failed }
-        let hasWarnings = skipped > 0 || failed > 0
+        let removedCount = items.count { $0.status == .removed }
+        let skippedCount = items.count { $0.status == .skipped }
+        let failedCount = items.count { $0.status == .failed }
+        let unresolvedItems = items.filter { $0.status != .removed }
+        let hasWarnings = skippedCount > 0 || failedCount > 0
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
                     Label(
-                        "Cleanup complete: \(removed) removed · \(ByteCountFormatter.cleanerString(from: result.removedAllocatedBytes))",
+                        "Cleanup complete: \(removedCount) removed · \(ByteCountFormatter.cleanerString(from: removedAllocatedBytes))",
                         systemImage: hasWarnings ? "exclamationmark.triangle" : "checkmark.circle"
                     )
                     .foregroundStyle(hasWarnings ? Color.cleanerWarning : Color.cleanerSuccess)
@@ -688,21 +698,21 @@ private struct DeveloperStorageCleanupResultBanner: View {
                     }
                 }
                 Spacer()
-                if skipped > 0 {
-                    Text("\(skipped) skipped")
+                if skippedCount > 0 {
+                    Text("\(skippedCount) skipped")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Color.cleanerWarning)
                 }
-                if failed > 0 {
-                    Text("\(failed) failed")
+                if failedCount > 0 {
+                    Text("\(failedCount) failed")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Color.cleanerDanger)
                 }
             }
-            if !result.unresolvedItems.isEmpty {
-                DisclosureGroup("Why \(result.unresolvedItems.count == 1 ? "1 item was" : "\(result.unresolvedItems.count) items were") not removed") {
+            if !unresolvedItems.isEmpty {
+                DisclosureGroup("Why \(unresolvedItems.count == 1 ? "1 item was" : "\(unresolvedItems.count) items were") not removed") {
                     VStack(alignment: .leading, spacing: 8) {
-                        ForEach(result.unresolvedItems, id: \.rowID) { item in
+                        ForEach(unresolvedItems, id: \.rowID) { item in
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 Image(systemName: item.status == .failed ? "xmark.octagon.fill" : "forward.fill")
                                     .foregroundStyle(item.status == .failed ? Color.cleanerDanger : Color.cleanerWarning)
@@ -730,16 +740,16 @@ private struct DeveloperStorageCleanupResultBanner: View {
     /// What the volume actually reports, measured before and after the batch.
     private var verification: String? {
         var parts: [String] = []
-        if result.removedBytes < result.removedAllocatedBytes {
-            parts.append("At least \(ByteCountFormatter.cleanerString(from: result.removedBytes)) freed right away")
+        if removedBytes < removedAllocatedBytes {
+            parts.append("At least \(ByteCountFormatter.cleanerString(from: removedBytes)) freed right away")
         }
-        if let measured = result.measuredFreedBytes {
+        if let measured = measuredFreedBytes {
             parts.append(measured > 0
                 ? "Free space measured: +\(ByteCountFormatter.cleanerString(from: measured))"
                 : "No measurable change in free space yet")
         }
-        if result.bytesInTrash > 0 {
-            parts.append("\(ByteCountFormatter.cleanerString(from: result.bytesInTrash)) is in the Trash until you empty it")
+        if bytesInTrash > 0 {
+            parts.append("\(ByteCountFormatter.cleanerString(from: bytesInTrash)) is in the Trash until you empty it")
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }

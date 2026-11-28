@@ -38,9 +38,9 @@ struct CleanupPlanView: View {
                         .cleanerSubtleSurface()
                 }
 
-                CleanupReportView(store: store, items: store.filteredCleanupReportItems())
+                CleanupReportView(store: store)
 
-                CleanupCategoryGroupsView(items: store.selectedItems, store: store)
+                CleanupCategoryGroupsView(store: store)
 
                 CleanupHistoryView(store: store)
             }
@@ -288,8 +288,11 @@ private struct CleanupPlanSummaryPanel: View {
 }
 
 private struct CleanupCategoryGroupsView: View {
-    let items: [ReviewItem]
     let store: ScanReviewStore
+
+    private var items: [ReviewItem] {
+        store.selectedItems
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -565,13 +568,17 @@ private struct CleanupHistoryView: View {
 
 private struct CleanupReportView: View {
     @Bindable var store: ScanReviewStore
-    let items: [CleanupReportItem]
+
+    private var items: [CleanupReportItem] {
+        store.filteredCleanupReportItems()
+    }
 
     private var failedCount: Int {
         items.count { $0.status == .failed }
     }
 
     var body: some View {
+        let currentItems = items
         if !store.cleanupReportItems.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
@@ -606,7 +613,7 @@ private struct CleanupReportView: View {
                     }
                 }
 
-                if items.isEmpty {
+                if currentItems.isEmpty {
                     ContentUnavailableView(
                         "No Report Items",
                         systemImage: "line.3.horizontal.decrease.circle",
@@ -615,8 +622,17 @@ private struct CleanupReportView: View {
                     .frame(maxWidth: .infinity)
                     .padding(18)
                 } else {
-                    ForEach(items) { item in
-                        CleanupReportRow(item: item, store: store)
+                    ForEach(currentItems) { item in
+                        CleanupReportRow(
+                            status: item.status,
+                            category: item.category,
+                            bytes: item.bytes,
+                            sourceURL: item.sourceURL,
+                            destinationURL: item.destinationURL,
+                            reason: item.reason,
+                            message: item.message,
+                            store: store
+                        )
                     }
                 }
             }
@@ -627,7 +643,13 @@ private struct CleanupReportView: View {
 }
 
 private struct CleanupReportRow: View {
-    let item: CleanupReportItem
+    let status: CleanupReportItem.Status
+    let category: CleanupCategory?
+    let bytes: Int64
+    let sourceURL: URL
+    let destinationURL: URL?
+    let reason: String
+    let message: String
     let store: ScanReviewStore
 
     var body: some View {
@@ -638,26 +660,26 @@ private struct CleanupReportRow: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(item.status.rawValue)
+                    Text(status.rawValue)
                         .font(.subheadline.weight(.semibold))
-                    if let category = item.category {
+                    if let category {
                         Text(category.rawValue)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Text(ByteCountFormatter.cleanerString(from: item.bytes))
+                    Text(ByteCountFormatter.cleanerString(from: bytes))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
 
-                Text(item.sourceURL.path(percentEncoded: false))
+                Text(sourceURL.path(percentEncoded: false))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
 
-                if let destinationURL = item.destinationURL {
+                if let destinationURL {
                     Text(destinationURL.path(percentEncoded: false))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
@@ -665,21 +687,21 @@ private struct CleanupReportRow: View {
                         .truncationMode(.middle)
                 }
 
-                Text(item.reason)
+                Text(reason)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
 
-                if item.status != .moved {
-                    Text(item.message)
+                if status != .moved {
+                    Text(message)
                         .font(.caption2)
-                        .foregroundStyle(item.status == .failed ? Color.cleanerWarning : Color.secondary)
+                        .foregroundStyle(status == .failed ? Color.cleanerWarning : Color.secondary)
                         .lineLimit(2)
                 }
             }
 
             VStack(alignment: .trailing, spacing: 6) {
-                if item.status == .moved, let destinationURL = item.destinationURL {
+                if status == .moved, let destinationURL {
                     Button {
                         store.revealInFinder(forURL: destinationURL)
                     } label: {
@@ -687,9 +709,9 @@ private struct CleanupReportRow: View {
                     }
                 } else {
                     Button {
-                        store.revealInFinder(forURL: item.sourceURL)
+                        store.revealInFinder(forURL: sourceURL)
                     } label: {
-                        Label(item.status == .failed ? "Reveal Source" : "Reveal", systemImage: "magnifyingglass")
+                        Label(status == .failed ? "Reveal Source" : "Reveal", systemImage: "magnifyingglass")
                     }
                 }
             }
@@ -698,7 +720,7 @@ private struct CleanupReportRow: View {
     }
 
     private var iconName: String {
-        switch item.status {
+        switch status {
         case .moved:
             return "checkmark.circle"
         case .skipped:
@@ -709,7 +731,7 @@ private struct CleanupReportRow: View {
     }
 
     private var iconColor: Color {
-        switch item.status {
+        switch status {
         case .moved:
             return .cleanerSuccess
         case .skipped:

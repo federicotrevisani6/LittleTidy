@@ -51,13 +51,13 @@ struct StartupItemsSheet: View {
                     if !broken.isEmpty {
                         StartupItemsSection(
                             title: "Point to something that is gone",
-                            items: broken,
+                            bucket: .broken,
                             note: "The program these start no longer exists. Usually the app was removed.",
                             store: store
                         )
                     }
                     if !apps.isEmpty {
-                        StartupItemsSection(title: "Apps and tools", items: apps, note: nil, store: store)
+                        StartupItemsSection(title: "Apps and tools", bucket: .apps, note: nil, store: store)
                     }
                     if !apple.isEmpty {
                         DisclosureGroup("Apple and system (\(apple.count))") {
@@ -88,11 +88,23 @@ struct StartupItemsSheet: View {
     }
 }
 
+private enum StartupItemsBucket {
+    case broken
+    case apps
+}
+
 private struct StartupItemsSection: View {
     let title: String
-    let items: [StartupItem]
+    let bucket: StartupItemsBucket
     let note: String?
     let store: ScanReviewStore
+
+    private var items: [StartupItem] {
+        switch bucket {
+        case .broken: store.startupItems.filter(\.isBroken)
+        case .apps: store.startupItems.filter { !$0.isBroken && !$0.isApple }
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -131,27 +143,36 @@ private struct StartupItemRow: View {
                     }
                 }
                 Spacer(minLength: 8)
-                StartupItemControl(item: item, store: store)
+                StartupItemControl(
+                    itemID: item.id,
+                    displayName: item.displayName,
+                    canChange: item.canChange,
+                    isApple: item.isApple,
+                    store: store
+                )
             }
         }
     }
 }
 
 private struct StartupItemControl: View {
-    let item: StartupItem
+    let itemID: String
+    let displayName: String
+    let canChange: Bool
+    let isApple: Bool
     @Bindable var store: ScanReviewStore
 
     var body: some View {
-        if item.canChange {
-            Toggle("Starts at login", isOn: $store[startsAtLogin: item.id])
+        if canChange {
+            Toggle("Starts at login", isOn: $store[startsAtLogin: itemID])
             .toggleStyle(.switch)
             .labelsHidden()
             .disabled(store.changingStartupItemID != nil)
-            .accessibilityLabel("Starts at login: \(item.displayName)")
+            .accessibilityLabel("Starts at login: \(displayName)")
         } else {
             VStack(alignment: .trailing, spacing: 2) {
                 Image(systemName: "lock").foregroundStyle(Color.cleanerSecondaryText)
-                Text(item.isApple ? "Apple's" : "Not changed by LittleTidy")
+                Text(isApple ? "Apple's" : "Not changed by LittleTidy")
                     .font(.caption)
                     .foregroundStyle(Color.cleanerSecondaryText)
             }

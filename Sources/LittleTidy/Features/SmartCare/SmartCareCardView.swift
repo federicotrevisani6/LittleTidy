@@ -93,58 +93,73 @@ private struct SmartCareCardValueArea: View {
                 .font(.callout)
                 .foregroundStyle(Color.cleanerSecondaryText)
         case .ready:
-            SmartCareCardReadyValue(card: card)
+            SmartCareCardReadyValue(
+                cardID: card.cardID,
+                headlineText: card.headlineText,
+                infoText: card.infoText,
+                itemCount: card.itemCount,
+                recommendedBytes: card.recommendedBytes,
+                reviewBytes: card.reviewBytes,
+                protectedBytes: card.protectedBytes,
+                unclassifiedBytes: card.bytes(for: .unclassified)
+            )
         }
     }
 }
 
 private struct SmartCareCardReadyValue: View {
-    let card: SmartCareCard
+    let cardID: SmartCareCardID
+    let headlineText: String?
+    let infoText: String?
+    let itemCount: Int
+    let recommendedBytes: Int64
+    let reviewBytes: Int64
+    let protectedBytes: Int64
+    let unclassifiedBytes: Int64
 
-    private var title: String { card.cardID.title }
-    private var totalBytes: Int64 { card.recommendedBytes + card.reviewBytes + card.protectedBytes }
+    private var title: String { cardID.title }
+    private var totalBytes: Int64 { recommendedBytes + reviewBytes + protectedBytes }
 
     /// The one amount a person can act on: the safe part if there is one,
     /// otherwise what is left to review. The rest is in the review sheet.
     private var actionable: (bytes: Int64, caption: String)? {
-        if card.recommendedBytes > 0 {
-            let more = card.reviewBytes > 0 ? " · +\(ByteCountFormatter.cleanerString(from: card.reviewBytes)) to review" : ""
-            return (card.recommendedBytes, "safe to clean" + more)
+        if recommendedBytes > 0 {
+            let more = reviewBytes > 0 ? " · +\(ByteCountFormatter.cleanerString(from: reviewBytes)) to review" : ""
+            return (recommendedBytes, "safe to clean" + more)
         }
-        if card.reviewBytes > 0 {
-            return (card.reviewBytes, card.itemCount > 1 ? "to review · \(card.itemCount) items" : "to review")
+        if reviewBytes > 0 {
+            return (reviewBytes, itemCount > 1 ? "to review · \(itemCount) items" : "to review")
         }
-        if card.protectedBytes > 0 {
-            return (card.protectedBytes, "protected, not removed")
+        if protectedBytes > 0 {
+            return (protectedBytes, "protected, not removed")
         }
-        let unrecognised = card.bytes(for: .unclassified)
-        if unrecognised > 0 {
-            return (unrecognised, "not recognised, never removed")
+        if unclassifiedBytes > 0 {
+            return (unclassifiedBytes, "not recognised, never removed")
         }
         return nil
     }
 
     var body: some View {
-        if let headline = card.headlineText {
+        if let headline = headlineText {
             VStack(alignment: .leading, spacing: 4) {
                 Text(headline)
                     .font(.system(size: 26, weight: .semibold))
                     .monospacedDigit()
-                if let info = card.infoText {
+                if let info = infoText {
                     Text(info).font(.callout).foregroundStyle(Color.cleanerSecondaryText).lineLimit(2)
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel([title, headline, card.infoText].compactMap { $0 }.joined(separator: ", "))
-        } else if card.cardID == .trash {
+            .accessibilityLabel([title, headline, infoText].compactMap { $0 }.joined(separator: ", "))
+        } else if cardID == .trash {
             VStack(alignment: .leading, spacing: 4) {
                 SmartCareNumber(bytes: totalBytes, size: 26)
-                Text("\(card.itemCount) items · not in either total")
+                Text("\(itemCount) items · not in either total")
                     .font(.callout)
                     .foregroundStyle(Color.cleanerSecondaryText)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(title), \(ByteCountFormatter.cleanerString(from: totalBytes)), \(card.itemCount) items")
+            .accessibilityLabel("\(title), \(ByteCountFormatter.cleanerString(from: totalBytes)), \(itemCount) items")
         } else if let value = actionable {
             VStack(alignment: .leading, spacing: 4) {
                 SmartCareNumber(bytes: value.bytes, size: 26)
