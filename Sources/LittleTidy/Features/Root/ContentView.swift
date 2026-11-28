@@ -16,7 +16,7 @@ struct ContentView: View {
             Group {
                 if store.selectedSection.supportsItemSearch {
                     DetailView(store: store, systemCare: systemCare)
-                        .searchable(text: $store.reviewSearchText, prompt: "Filter items…")
+                        .modifier(ReviewSearchModifier(search: store.reviewSearch))
                 } else {
                     DetailView(store: store, systemCare: systemCare)
                 }
@@ -130,5 +130,13 @@ struct ContentView: View {
             }
         }
         return true
+    }
+}
+
+private struct ReviewSearchModifier: ViewModifier {
+    @Bindable var search: ReviewSearchState
+
+    func body(content: Content) -> some View {
+        content.searchable(text: $search.text, prompt: "Filter items…")
     }
 }

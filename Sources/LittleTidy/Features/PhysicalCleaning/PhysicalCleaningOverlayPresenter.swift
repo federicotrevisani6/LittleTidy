@@ -111,9 +111,7 @@ final class BlackoutOverlayPresenter: PhysicalCleaningOverlayPresenting {
                 window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
                 window.isReleasedWhenClosed = false
                 window.ignoresMouseEvents = configuration.lockTrackpad || !isPrimary
-                if #available(macOS 27.3, *) {
-                    window.disablesDirectTouchSystemGestures = true
-                }
+                disableDirectTouchSystemGesturesIfAvailable(on: window)
 
                 if isPrimary {
                     let action = HoldUnlockAction(perform: onHoldUnlock)
@@ -157,9 +155,7 @@ final class BlackoutOverlayPresenter: PhysicalCleaningOverlayPresenting {
             window.level = .floating
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
             window.isReleasedWhenClosed = false
-            if #available(macOS 27.3, *) {
-                window.disablesDirectTouchSystemGestures = true
-            }
+            disableDirectTouchSystemGesturesIfAvailable(on: window)
             window.contentView = NSHostingView(
                 rootView: FloatingCleaningHUDView(state: state, unlockAction: HoldUnlockAction(perform: onHoldUnlock))
             )
@@ -187,6 +183,15 @@ final class BlackoutOverlayPresenter: PhysicalCleaningOverlayPresenting {
         if isCursorHidden {
             NSCursor.unhide()
             isCursorHidden = false
+        }
+    }
+
+    private func disableDirectTouchSystemGesturesIfAvailable(on window: NSWindow) {
+        if #available(macOS 27.3, *) {
+            let selector = NSSelectorFromString("setDisablesDirectTouchSystemGestures:")
+            if window.responds(to: selector) {
+                window.setValue(true, forKey: "disablesDirectTouchSystemGestures")
+            }
         }
     }
 }

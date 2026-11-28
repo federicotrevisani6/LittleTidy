@@ -91,10 +91,16 @@ final class HomebrewPackagesStore {
     }
 }
 
+@MainActor
+@Observable
+final class HomebrewSearchState {
+    var text = ""
+}
+
 struct HomebrewPackagesSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var model = HomebrewPackagesStore()
-    @State private var searchText = ""
+    @State private var search = HomebrewSearchState()
     let store: ScanReviewStore
 
     var body: some View {
@@ -126,9 +132,7 @@ struct HomebrewPackagesSheet: View {
                 .labelsHidden()
                 .pickerStyle(.segmented)
 
-                TextField("Filter formulae…", text: $searchText)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 170)
+                HomebrewSearchField(search: search)
             }
 
             if model.inventory.totalCellarBytes > 0 {
@@ -163,7 +167,7 @@ struct HomebrewPackagesSheet: View {
                     description: Text("No standard Homebrew installation was found at /opt/homebrew/bin/brew or /usr/local/bin/brew.")
                 )
             } else {
-                HomebrewFormulaListSection(model: model, searchText: searchText)
+                HomebrewFormulaListSection(model: model, search: search)
             }
         }
         .padding(24)
@@ -189,49 +193,87 @@ struct HomebrewPackagesSheet: View {
     }
 }
 
-private struct HomebrewFormulaListSection: View {
-    let model: HomebrewPackagesStore
-    let searchText: String
+private struct HomebrewSearchField: View {
+    @Bindable var search: HomebrewSearchState
 
     var body: some View {
-        let families = model.filteredFamilies(matching: searchText)
-        let formulae = model.filteredFormulae(matching: searchText)
+        TextField("Filter formulae…", text: $search.text)
+            .textFieldStyle(.roundedBorder)
+            .frame(width: 170)
+    }
+}
+
+private struct HomebrewFormulaListSection: View {
+    let model: HomebrewPackagesStore
+    let search: HomebrewSearchState
+
+    var body: some View {
+        if model.selectedTab == .versioned {
+            HomebrewVersionedFamiliesList(model: model, search: search)
+        } else {
+            HomebrewFlatFormulaeList(model: model, search: search)
+        }
+    }
+}
+
+private struct HomebrewVersionedFamiliesList: View {
+    let model: HomebrewPackagesStore
+    let search: HomebrewSearchState
+
+    var body: some View {
+        let families = model.filteredFamilies(matching: search.text)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
-                if model.selectedTab == .versioned {
-                    if families.isEmpty {
-                        ContentUnavailableView(
-                            "No side-by-side versions found",
-                            systemImage: "checkmark.circle",
-                            description: Text("You do not have multiple versioned formulae (like python@3.11 and python@3.12) installed side by side.")
-                        )
-                    } else {
-                        ForEach(families, id: \.rowID) { family in
-                            HomebrewVersionedFamilyCard(
-                                familyName: family.family,
-                                totalBytes: family.totalBytes,
-                                formulae: family.formulae,
-                                model: model
-                            )
-                        }
-                    }
-                } else if formulae.isEmpty {
-                    ContentUnavailableView(
-                        "No matching formulae",
-                        systemImage: "shippingbox",
-                        description: Text("Try another tab or clear the search filter.")
+                ForEach(families, id: \.rowID) { family in
+                    HomebrewVersionedFamilyCard(
+                        familyName: family.family,
+                        totalBytes: family.totalBytes,
+                        formulae: family.formulae,
+                        model: model
                     )
-                } else {
-                    ForEach(formulae, id: \.rowID) { formula in
-                        HomebrewFormulaRow(
-                            formula: formula,
-                            model: model
-                        )
-                        .padding(12)
-                        .cleanerSurface()
-                    }
                 }
             }
+        }
+        .overlay {
+            ContentUnavailableView(
+                "No side-by-side versions found",
+                systemImage: "checkmark.circle",
+                description: Text("You do not have multiple versioned formulae (like python@3.11 and python@3.12) installed side by side.")
+            )
+            .opacity(families.isEmpty ? 1 : 0)
+            .allowsHitTesting(families.isEmpty)
+            .accessibilityHidden(!families.isEmpty)
+        }
+    }
+}
+
+private struct HomebrewFlatFormulaeList: View {
+    let model: HomebrewPackagesStore
+    let search: HomebrewSearchState
+
+    var body: some View {
+        let formulae = model.filteredFormulae(matching: search.text)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 12) {
+                ForEach(formulae, id: \.rowID) { formula in
+                    HomebrewFormulaRow(
+                        formula: formula,
+                        model: model
+                    )
+                    .padding(12)
+                    .cleanerSurface()
+                }
+            }
+        }
+        .overlay {
+            ContentUnavailableView(
+                "No matching formulae",
+                systemImage: "shippingbox",
+                description: Text("Try another tab or clear the search filter.")
+            )
+            .opacity(formulae.isEmpty ? 1 : 0)
+            .allowsHitTesting(formulae.isEmpty)
+            .accessibilityHidden(!formulae.isEmpty)
         }
     }
 }

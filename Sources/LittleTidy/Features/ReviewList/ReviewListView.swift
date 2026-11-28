@@ -95,7 +95,6 @@ struct ReviewListView: View {
             ReviewListContent(
                 category: category,
                 headerStyle: headerStyle,
-                hasActiveFilter: hasActiveFilter,
                 store: store
             )
         }
@@ -128,10 +127,6 @@ struct ReviewListView: View {
         }
         return store.visibleReviewItems(from: baseItems)
     }
-
-    private var hasActiveFilter: Bool {
-        headerStyle == .large && (store.reviewFilterScope != .all || !store.reviewSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-    }
 }
 
 private struct LargeFileThresholdButton: View {
@@ -154,13 +149,16 @@ private struct LargeFileThresholdButton: View {
 private struct ReviewListContent: View {
     let category: CleanupCategory?
     let headerStyle: ReviewListView.HeaderStyle
-    let hasActiveFilter: Bool
     let store: ScanReviewStore
 
     private var filteredItems: [ReviewItem] {
         let base = category.map { store.items(for: $0) } ?? store.items
         guard headerStyle == .large else { return base }
         return store.visibleReviewItems(from: base)
+    }
+
+    private var hasActiveFilter: Bool {
+        headerStyle == .large && (store.reviewFilterScope != .all || !store.reviewSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
     private var emptyTitle: String {
@@ -172,7 +170,12 @@ private struct ReviewListContent: View {
     }
 
     var body: some View {
-        if (store.isScanning && filteredItems.isEmpty) || (category == .unusedApp && store.isLoadingApplications && filteredItems.isEmpty) {
+        let items = filteredItems
+        let activeFilter = hasActiveFilter
+        let isLoading = (store.isScanning && items.isEmpty) || (category == .unusedApp && store.isLoadingApplications && items.isEmpty)
+        let showEmpty = !isLoading && items.isEmpty
+
+        if isLoading {
             VStack(spacing: 12) {
                 ProgressView(category == .unusedApp && store.isLoadingApplications ? "Scanning installed applications…" : "\(store.scanPhase)…")
                 if store.isScanning {
@@ -190,39 +193,53 @@ private struct ReviewListContent: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(24)
-        } else if filteredItems.isEmpty {
-            ContentUnavailableView {
-                Label(emptyTitle, systemImage: hasActiveFilter ? "line.3.horizontal.decrease.circle" : "magnifyingglass")
-            } description: {
-                Text(emptyDescription)
-            } actions: {
-                if !hasActiveFilter {
-                    if category == .unusedApp {
-                        Button("Scan Applications") {
-                            store.refreshApplicationsIfNeeded(force: true)
-                        }
-                        .buttonStyle(.borderedProminent)
-                    } else {
-                        Button(store.hasCompletedScan ? "Rescan Folders" : "Scan Folders Now") {
-                            store.startOrCancelScan()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        Button("Add Folders…") {
-                            store.chooseFolders()
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(24)
         } else {
             List {
-                ForEach(filteredItems) { item in
+                ForEach(items) { item in
                     ReviewExpandableRow(item: item, store: store)
                 }
             }
             .listStyle(.inset(alternatesRowBackgrounds: true))
+            .overlay {
+                ContentUnavailableView {
+                    Label(emptyTitle, systemImage: activeFilter ? "line.3.horizontal.decrease.circle" : "magnifyingglass")
+                } description: {
+                    Text(emptyDescription)
+                } actions: {
+                    ReviewListEmptyActions(category: category, store: store)
+                        .opacity(activeFilter ? 0 : 1)
+                        .allowsHitTesting(!activeFilter)
+                        .accessibilityHidden(activeFilter)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(24)
+                .opacity(showEmpty ? 1 : 0)
+                .allowsHitTesting(showEmpty)
+                .accessibilityHidden(!showEmpty)
+            }
+        }
+    }
+}
+
+private struct ReviewListEmptyActions: View {
+    let category: CleanupCategory?
+    let store: ScanReviewStore
+
+    var body: some View {
+        if category == .unusedApp {
+            Button("Scan Applications") {
+                store.refreshApplicationsIfNeeded(force: true)
+            }
+            .buttonStyle(.borderedProminent)
+        } else {
+            Button(store.hasCompletedScan ? "Rescan Folders" : "Scan Folders Now") {
+                store.startOrCancelScan()
+            }
+            .buttonStyle(.borderedProminent)
+            Button("Add Folders…") {
+                store.chooseFolders()
+            }
+            .buttonStyle(.bordered)
         }
     }
 }

@@ -6,6 +6,12 @@ import Observation
 
 @MainActor
 @Observable
+final class ReviewSearchState {
+    var text = ""
+}
+
+@MainActor
+@Observable
 final class ScanReviewStore {
     var selectedSection: SidebarSection = .smartCare
     var isScanning = false
@@ -82,7 +88,11 @@ final class ScanReviewStore {
     var cleanupHistory: [CleanupHistoryEntry] = []
     var isCleaning = false
     var reviewSortOption: ReviewSortOption = .largestFirst
-    var reviewSearchText = ""
+    @ObservationIgnored let reviewSearch = ReviewSearchState()
+    var reviewSearchText: String {
+        get { reviewSearch.text }
+        set { reviewSearch.text = newValue }
+    }
     var reviewFilterScope: ReviewFilterScope = .all
     var selectedInspectorItemID: ReviewItem.ID?
     var cleanupReportFilter: CleanupReportFilter = .all

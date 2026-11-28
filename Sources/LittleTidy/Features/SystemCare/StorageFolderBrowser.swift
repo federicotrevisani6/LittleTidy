@@ -409,19 +409,23 @@ private struct StorageFolderEntriesList: View {
 
     var body: some View {
         let entries = model.filteredEntries(matching: searchText)
+        let showEmpty = model.hasLoaded && entries.isEmpty && model.message == nil
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
-                if model.hasLoaded && entries.isEmpty && model.message == nil {
-                    ContentUnavailableView(
-                        model.entries.isEmpty ? "No entries" : "No matching entries",
-                        systemImage: "folder",
-                        description: Text(model.entries.isEmpty ? "This folder is empty." : "Try clearing your search or Hidden-only filter.")
-                    )
-                }
                 ForEach(entries, id: \.rowID) { entry in
                     StorageFolderRow(entry: entry, model: model)
                 }
             }
+        }
+        .overlay {
+            ContentUnavailableView(
+                model.entries.isEmpty ? "No entries" : "No matching entries",
+                systemImage: "folder",
+                description: Text(model.entries.isEmpty ? "This folder is empty." : "Try clearing your search or Hidden-only filter.")
+            )
+            .opacity(showEmpty ? 1 : 0)
+            .allowsHitTesting(showEmpty)
+            .accessibilityHidden(!showEmpty)
         }
     }
 }
