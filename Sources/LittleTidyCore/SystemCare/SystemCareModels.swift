@@ -131,6 +131,6 @@ public enum SystemCareHelperIdentity {
     public static let service = "com.federicotrevisani.LittleTidy.Helper"
     public static let plist = service + ".plist"
     public static let team = "3VU7K9SUV8"
-    public static let appRequirement = "anchor apple generic and certificate leaf[subject.OU] = \"\(team)\" and identifier \"com.federicotrevisani.LittleTidy\""
-    public static let helperRequirement = "anchor apple generic and certificate leaf[subject.OU] = \"\(team)\" and identifier \"\(service)\""
+    public static let appRequirement = #"anchor apple generic and certificate leaf[subject.OU] = "\#(team)" and identifier "com.federicotrevisani.LittleTidy""#
+    public static let helperRequirement = #"anchor apple generic and certificate leaf[subject.OU] = "\#(team)" and identifier "\#(service)""#
 }

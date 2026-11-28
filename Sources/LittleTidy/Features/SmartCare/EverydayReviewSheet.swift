@@ -7,8 +7,7 @@ import SwiftUI
 /// to the Trash. Items LittleTidy will not remove are shown, with the reason.
 struct EverydayReviewSheet: View {
     let kind: EverydaySpaceKind
-    @ObservedObject var store: ScanReviewStore
-    let emptyTrash: () -> Void
+    let store: ScanReviewStore
 
     @State private var confirming = false
 
@@ -24,8 +23,6 @@ struct EverydayReviewSheet: View {
                 CleanupSummaryView(
                     summary: summary,
                     store: store,
-                    emptyTrash: emptyTrash,
-                    close: { store.dismissEverydayReview() },
                     showsDeveloperLink: false
                 )
             } else if store.isCleaningDeveloperStorage {
@@ -40,8 +37,7 @@ struct EverydayReviewSheet: View {
                     selectedCount: selected.count,
                     selectedBytes: selectedBytes,
                     confirming: $confirming,
-                    onClose: { store.dismissEverydayReview() },
-                    onMoveToTrash: { store.moveEverydaySelectionToTrash(kind) }
+                    store: store
                 )
             }
         }
@@ -68,7 +64,7 @@ private struct EverydayReviewHeader: View {
 
 private struct EverydayReviewList: View {
     let items: [EverydaySpaceItem]
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
 
     var body: some View {
         if items.isEmpty {
@@ -90,16 +86,13 @@ private struct EverydayReviewList: View {
 
 private struct EverydayReviewRow: View {
     let item: EverydaySpaceItem
-    @ObservedObject var store: ScanReviewStore
+    @Bindable var store: ScanReviewStore
 
     var body: some View {
         SmartCarePanel {
             HStack(alignment: .top, spacing: 12) {
                 if item.isSelectable {
-                    Toggle("", isOn: Binding(
-                        get: { store.everydaySelection.contains(item.id) },
-                        set: { _ in store.toggleEverydaySelection(item) }
-                    ))
+                    Toggle("", isOn: $store[everydaySelected: item.id])
                     .labelsHidden()
                     .toggleStyle(.checkbox)
                     .accessibilityLabel("Select \(item.name)")
@@ -148,8 +141,7 @@ private struct EverydayReviewFooter: View {
     let selectedCount: Int
     let selectedBytes: Int64
     @Binding var confirming: Bool
-    let onClose: () -> Void
-    let onMoveToTrash: () -> Void
+    let store: ScanReviewStore
 
     private var confirmationMessage: String {
         let size = ByteCountFormatter.cleanerString(from: selectedBytes)
@@ -173,7 +165,7 @@ private struct EverydayReviewFooter: View {
                 .font(.callout)
                 .foregroundStyle(Color.cleanerSecondaryText)
             Spacer()
-            Button("Close", action: onClose).keyboardShortcut(.cancelAction)
+            Button("Close") { store.dismissEverydayReview() }.keyboardShortcut(.cancelAction)
             Button("Move to Trash…") { confirming = true }
                 .buttonStyle(.borderedProminent)
                 .disabled(selectedCount == 0)
@@ -182,7 +174,7 @@ private struct EverydayReviewFooter: View {
                     isPresented: $confirming,
                     titleVisibility: .visible
                 ) {
-                    Button("Move to Trash", action: onMoveToTrash)
+                    Button("Move to Trash") { store.moveEverydaySelectionToTrash(kind) }
                     Button("Cancel", role: .cancel) {}
                 } message: {
                     Text(confirmationMessage)

@@ -28,7 +28,7 @@ public struct GitWorktreeRecord: Identifiable, Equatable, Sendable {
     }
 }
 
-public struct WorktreeInspection: Sendable {
+public struct WorktreeInspection: Equatable, Sendable {
     public let worktree: GitWorktreeRecord
     public let bytes: Int64?
     public let changes: [String]
@@ -92,13 +92,17 @@ public actor GitWorktreeManager {
             let marker = directory.appendingPathComponent(".git")
             if let type = (try? fm.attributesOfItem(atPath: marker.path))?[.type] as? FileAttributeType, type == .typeRegular || type == .typeDirectory {
                 do {
-                    for item in try await registered(at: directory) where contains(URL(fileURLWithPath: item.path)) { records[item.path] = item }
+                    for item in try await registered(at: directory) where contains(URL(fileURLWithPath: item.path)) {
+                        try Task.checkCancellation()
+                        records[item.path] = item
+                    }
                 } catch { issues.append("\(directory.path): \(error.localizedDescription)") }
                 continue
             }
             guard depth < 4 else { continue }
             do {
                 for child in try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {
+                    try Task.checkCancellation()
                     guard !["CoreDevice", "node_modules", ".build", ".git"].contains(child.lastPathComponent),
                           !["app", "framework", "bundle", "photoslibrary"].contains(child.pathExtension.lowercased()),
                           (try? fm.attributesOfItem(atPath: child.path))?[.type] as? FileAttributeType == .typeDirectory else { continue }
@@ -191,6 +195,8 @@ public actor GitWorktreeManager {
         // single-valued filter option is effective; empty drivers disable it.
         var effective: [String: String] = [:]
         for field in data.split(separator: 0) {
+            try Task.checkCancellation()
+            await Task.yield()
             let parts = String(decoding: field, as: UTF8.self).split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
             guard parts.count == 2 else { throw failure("Git filter configuration is unreadable.") }
             effective[String(parts[0])] = String(parts[1])

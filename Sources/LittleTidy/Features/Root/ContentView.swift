@@ -3,7 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ContentView: View {
-    @StateObject private var store = ScanReviewStore()
+    @State private var store = ScanReviewStore()
     @State private var systemCare = SystemCareStore()
     @Bindable private var physicalCleaning = PhysicalCleaningController.shared
     @State private var showingDeepCleaning = false
@@ -97,12 +97,7 @@ struct ContentView: View {
             handleDrop(providers: providers)
         }
         .sheet(item: $store.pendingUninstallEvent) { event in
-            AppLeftoverPromptView(
-                event: event,
-                onConfirmClean: { selectedLeftovers in
-                    store.executeLeftoverCleanup(for: event, selectedLeftovers: selectedLeftovers)
-                }
-            )
+            AppLeftoverPromptView(event: event, store: store)
         }
         .sheet(isPresented: $physicalCleaning.showSetupSheet) {
             PhysicalCleaningSetupSheet(controller: physicalCleaning)
@@ -121,6 +116,7 @@ struct ContentView: View {
         Task { @MainActor in
             var droppedURLs: [URL] = []
             for provider in providers {
+                if Task.isCancelled { return }
                 if let url = await withCheckedContinuation({ (continuation: CheckedContinuation<URL?, Never>) in
                     _ = provider.loadObject(ofClass: URL.self) { url, _ in
                         continuation.resume(returning: url)

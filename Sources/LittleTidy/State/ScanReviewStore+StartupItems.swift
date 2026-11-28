@@ -8,9 +8,9 @@ extension ScanReviewStore {
         Task { [weak self] in
             let result = await StartupItemAnalyzer().analyze()
             guard let self else { return }
-            self.startupItems = result.items
-            self.startupAccessIssues = result.accessIssues
-            self.isScanningStartupItems = false
+            startupItems = result.items
+            startupAccessIssues = result.accessIssues
+            isScanningStartupItems = false
         }
     }
 
@@ -30,10 +30,10 @@ extension ScanReviewStore {
                 message = "\(item.displayName): \(error.localizedDescription)"
             }
             guard let self else { return }
-            self.startupMessage = message
-            self.changingStartupItemID = nil
-            self.isScanningStartupItems = false
-            self.scanStartupItems()
+            startupMessage = message
+            changingStartupItemID = nil
+            isScanningStartupItems = false
+            scanStartupItems()
         }
     }
 }

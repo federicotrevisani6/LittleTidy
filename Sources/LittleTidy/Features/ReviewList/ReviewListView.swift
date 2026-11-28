@@ -12,7 +12,7 @@ struct ReviewListView: View {
     let subtitle: String
     let items: [ReviewItem]
     var category: CleanupCategory?
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
     var headerStyle: HeaderStyle = .large
     @State private var showingCacheSelectionConfirmation = false
 
@@ -37,15 +37,15 @@ struct ReviewListView: View {
                         store: store,
                         visibleItems: filteredItems,
                         category: category,
-                        selectReviewedCaches: {
-                            showingCacheSelectionConfirmation = true
-                        }
+                        showingCacheSelectionConfirmation: $showingCacheSelectionConfirmation
                     )
 
                     if category == .cache {
-                        CacheReviewPanel(store: store, items: filteredItems) {
-                            showingCacheSelectionConfirmation = true
-                        }
+                        CacheReviewPanel(
+                            store: store,
+                            items: filteredItems,
+                            showingCacheSelectionConfirmation: $showingCacheSelectionConfirmation
+                        )
                     }
 
                     if category == .largeFile {
@@ -54,15 +54,7 @@ struct ReviewListView: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             ForEach([100_000_000, 250_000_000, 500_000_000, 1_000_000_000] as [Int64], id: \.self) { size in
-                                Button(ByteCountFormatter.cleanerString(from: size)) {
-                                    store.largeFileThreshold = size
-                                    if store.hasCompletedScan && !store.isScanning {
-                                        store.startOrCancelScan()
-                                    }
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.mini)
-                                .tint(store.largeFileThreshold == size ? Color.accentColor : nil)
+                                LargeFileThresholdButton(size: size, store: store)
                             }
                             Spacer()
                             Text("Scanning: \(store.scanRoots.map(\.lastPathComponent).joined(separator: ", "))")
@@ -101,9 +93,9 @@ struct ReviewListView: View {
                 store: store
             )
         }
-        .onAppear {
+        .task(id: category) {
             if category == .unusedApp {
-                store.refreshApplicationsIfNeeded()
+                await store.refreshApplicationsIfNeededAsync()
             }
         }
         .confirmationDialog(
@@ -136,11 +128,28 @@ struct ReviewListView: View {
     }
 }
 
+private struct LargeFileThresholdButton: View {
+    let size: Int64
+    let store: ScanReviewStore
+
+    var body: some View {
+        Button(ByteCountFormatter.cleanerString(from: size)) {
+            store.largeFileThreshold = size
+            if store.hasCompletedScan && !store.isScanning {
+                store.startOrCancelScan()
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.mini)
+        .tint(store.largeFileThreshold == size ? Color.accentColor : nil)
+    }
+}
+
 private struct ReviewListContent: View {
     let filteredItems: [ReviewItem]
     let category: CleanupCategory?
     let hasActiveFilter: Bool
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
 
     private var emptyTitle: String {
         hasActiveFilter ? "No Matching Items" : "No Items Found"
@@ -208,7 +217,7 @@ private struct ReviewListContent: View {
 
 private struct ReviewExpandableRow: View {
     let item: ReviewItem
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
     @State private var isExpanded = false
 
     var body: some View {
@@ -216,10 +225,7 @@ private struct ReviewExpandableRow: View {
             ReviewRow(
                 item: item,
                 store: store,
-                isSelected: item.isSelected,
-                isExpanded: isExpanded,
-                setSelection: { store.setSelection(for: item, isSelected: $0) },
-                toggleExpansion: { isExpanded.toggle() }
+                isExpanded: $isExpanded
             )
 
             if isExpanded {
@@ -233,7 +239,7 @@ private struct ReviewExpandableRow: View {
 }
 
 private struct ReviewSelectionSummary: View {
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 2) {
@@ -249,9 +255,9 @@ private struct ReviewSelectionSummary: View {
 }
 
 private struct CacheReviewPanel: View {
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
     let items: [ReviewItem]
-    let selectReviewedCaches: () -> Void
+    @Binding var showingCacheSelectionConfirmation: Bool
 
     private var preview: BulkSelectionPreview {
         store.reviewedCachesSelectionPreview
@@ -269,7 +275,7 @@ private struct CacheReviewPanel: View {
                 }
                 Spacer()
                 Button {
-                    selectReviewedCaches()
+                    showingCacheSelectionConfirmation = true
                 } label: {
                     Label("Select Caches", systemImage: "checkmark.circle")
                 }
@@ -324,7 +330,7 @@ private struct CacheMetric: View {
 }
 
 private struct SortPicker: View {
-    @ObservedObject var store: ScanReviewStore
+    @Bindable var store: ScanReviewStore
 
     var body: some View {
         Picker("Sort", selection: $store.reviewSortOption) {
@@ -339,17 +345,17 @@ private struct SortPicker: View {
 }
 
 private struct ReviewBatchToolbar: View {
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
     let visibleItems: [ReviewItem]
     let category: CleanupCategory?
-    let selectReviewedCaches: () -> Void
+    @Binding var showingCacheSelectionConfirmation: Bool
 
     private var visibleSafeCount: Int {
-        visibleItems.filter { $0.confidence == .high && $0.category != .cache }.count
+        visibleItems.count { $0.confidence == .high && $0.category != .cache }
     }
 
     private var visibleCacheCount: Int {
-        visibleItems.filter { $0.category == .cache && $0.confidence == .high }.count
+        visibleItems.count { $0.category == .cache && $0.confidence == .high }
     }
 
     private var canSelectSafe: Bool {
@@ -373,7 +379,7 @@ private struct ReviewBatchToolbar: View {
                     visibleItems: visibleItems,
                     category: category,
                     canSelectSafe: canSelectSafe,
-                    selectReviewedCaches: selectReviewedCaches
+                    showingCacheSelectionConfirmation: $showingCacheSelectionConfirmation
                 )
                 .fixedSize()
             }
@@ -399,7 +405,7 @@ private struct ReviewBatchToolbar: View {
                         visibleItems: visibleItems,
                         category: category,
                         canSelectSafe: canSelectSafe,
-                        selectReviewedCaches: selectReviewedCaches
+                        showingCacheSelectionConfirmation: $showingCacheSelectionConfirmation
                     )
                     .fixedSize()
                 }
@@ -411,7 +417,7 @@ private struct ReviewBatchToolbar: View {
 }
 
 private struct ReviewFilterPicker: View {
-    @ObservedObject var store: ScanReviewStore
+    @Bindable var store: ScanReviewStore
 
     var body: some View {
         Picker("Filter", selection: $store.reviewFilterScope) {
@@ -424,11 +430,11 @@ private struct ReviewFilterPicker: View {
 }
 
 private struct ReviewBatchActions: View {
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
     let visibleItems: [ReviewItem]
     let category: CleanupCategory?
     let canSelectSafe: Bool
-    let selectReviewedCaches: () -> Void
+    @Binding var showingCacheSelectionConfirmation: Bool
 
     var body: some View {
         HStack(spacing: 12) {
@@ -453,7 +459,7 @@ private struct ReviewBatchActions: View {
 
             Button {
                 if category == .cache {
-                    selectReviewedCaches()
+                    showingCacheSelectionConfirmation = true
                 } else {
                     store.selectHighConfidence(in: visibleItems)
                 }
@@ -483,7 +489,7 @@ private struct ReviewBatchActions: View {
 
 private struct ReviewBatchSummary: View {
     let visibleItems: [ReviewItem]
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
 
     var body: some View {
         Text("\(visibleItems.count) items · \(store.visibleSelectedCount(from: visibleItems)) selected (\(ByteCountFormatter.cleanerString(from: store.visibleSelectedBytes(from: visibleItems))))")
@@ -494,22 +500,16 @@ private struct ReviewBatchSummary: View {
 
 private struct ReviewRow: View {
     let item: ReviewItem
-    @ObservedObject var store: ScanReviewStore
-    let isSelected: Bool
-    let isExpanded: Bool
-    let setSelection: (Bool) -> Void
-    let toggleExpansion: () -> Void
+    @Bindable var store: ScanReviewStore
+    @Binding var isExpanded: Bool
 
     var body: some View {
         HStack(spacing: 12) {
-            Toggle("Select \(item.title)", isOn: Binding(
-                get: { isSelected },
-                set: { newValue in setSelection(newValue) }
-            ))
+            Toggle("Select \(item.title)", isOn: $store[reviewItemSelected: item.id])
             .labelsHidden()
             .toggleStyle(.checkbox)
             .controlSize(.small)
-            .help(isSelected ? "Remove from cleanup plan" : "Add to cleanup plan")
+            .help(item.isSelected ? "Remove from cleanup plan" : "Add to cleanup plan")
 
             Image(systemName: iconName(for: item.category))
                 .foregroundStyle(.secondary)
@@ -547,7 +547,9 @@ private struct ReviewRow: View {
             }
             .frame(minWidth: 100, alignment: .trailing)
 
-            Button(action: toggleExpansion) {
+            Button {
+                isExpanded.toggle()
+            } label: {
                 Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                     .font(.caption2.weight(.semibold))
                     .frame(width: 20, height: 20)
@@ -579,8 +581,8 @@ private struct ReviewRow: View {
                 }
             }
             Divider()
-            Button(isSelected ? "Deselect" : "Select for Cleanup") {
-                setSelection(!isSelected)
+            Button(item.isSelected ? "Deselect" : "Select for Cleanup") {
+                store.setSelection(for: item, isSelected: !item.isSelected)
             }
         }
     }
@@ -600,7 +602,7 @@ private struct ReviewRow: View {
 /// live inline with the row they describe.
 private struct ReviewRowDetail: View {
     let item: ReviewItem
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -783,16 +785,13 @@ private struct SafetyChip: View {
 
 private struct DuplicateCopiesView: View {
     let item: ReviewItem
-    @ObservedObject var store: ScanReviewStore
+    @Bindable var store: ScanReviewStore
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(item.duplicateCopies) { copy in
                 HStack(spacing: 12) {
-                    Toggle("", isOn: Binding(
-                        get: { copy.isSelected },
-                        set: { store.setDuplicateCopySelection(item: item, copy: copy, isSelected: $0) }
-                    ))
+                    Toggle("", isOn: $store[duplicateCopySelected: item.id, copyID: copy.id])
                     .labelsHidden()
                     .toggleStyle(.checkbox)
                     .controlSize(.regular)
@@ -849,7 +848,7 @@ private struct DuplicateCopiesView: View {
 
 private struct RelatedDataView: View {
     let item: ReviewItem
-    @ObservedObject var store: ScanReviewStore
+    @Bindable var store: ScanReviewStore
 
     private var totalBytes: Int64 {
         item.relatedData.reduce(Int64(0)) { $0 + $1.sizeBytes }

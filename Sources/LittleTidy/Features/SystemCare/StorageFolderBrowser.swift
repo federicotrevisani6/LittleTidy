@@ -27,12 +27,33 @@ final class StorageBrowserStore {
     var lastRestoreResult: TrashRestoreResult?
 
     @ObservationIgnored private var explorer: FolderExplorer
+    @ObservationIgnored private var configuredRootPath: String?
 
-    init(root: StorageLocation, startInDeepCleaning: Bool = false) {
+    init(
+        root: StorageLocation = StorageFolderBrowser.defaultDeepCleaningRoot,
+        startInDeepCleaning: Bool = false
+    ) {
         self.root = root
         self.path = root.path
         self.deepCleaningEnabled = startInDeepCleaning
         self.explorer = FolderExplorer(allowedRoots: [URL(fileURLWithPath: root.path)])
+    }
+
+    func configure(root newRoot: StorageLocation, startInDeepCleaning: Bool) {
+        guard configuredRootPath != newRoot.path else { return }
+        configuredRootPath = newRoot.path
+        deepCleaningEnabled = startInDeepCleaning
+        switchRoot(to: newRoot)
+    }
+
+    subscript(stagedPath path: String) -> Bool {
+        get { stagedPaths.contains(path) }
+        set {
+            let currentlyStaged = stagedPaths.contains(path)
+            guard newValue != currentlyStaged,
+                  let entry = entries.first(where: { $0.path == path }) else { return }
+            toggleStage(entry)
+        }
     }
 
     var filteredEntries: [StorageFolderEntry] {
@@ -175,14 +196,13 @@ final class StorageBrowserStore {
 }
 
 struct StorageFolderBrowser: View {
+    let root: StorageLocation
+    var startInDeepCleaning = false
+
     @Environment(\.dismiss) private var dismiss
-    @State private var model: StorageBrowserStore
+    @State private var model = StorageBrowserStore()
     @State private var showingWorktrees = false
     @State private var showingConfirmSheet = false
-
-    init(root: StorageLocation, startInDeepCleaning: Bool = false) {
-        _model = State(initialValue: StorageBrowserStore(root: root, startInDeepCleaning: startInDeepCleaning))
-    }
 
     static var defaultDeepCleaningRoot: StorageLocation {
         let home = FileManager.default.homeDirectoryForCurrentUser
@@ -226,13 +246,6 @@ struct StorageFolderBrowser: View {
                 Toggle("Deep Cleaning Mode", isOn: $model.deepCleaningEnabled)
                     .toggleStyle(.switch)
                     .controlSize(.small)
-                    .onChange(of: model.deepCleaningEnabled) { _, enabled in
-                        if !enabled {
-                            model.clearStaging()
-                        } else if model.openFileSnapshot == nil {
-                            Task { await model.refreshOpenFiles() }
-                        }
-                    }
                 Button("Close") { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
@@ -326,11 +339,7 @@ struct StorageFolderBrowser: View {
                 DeepCleaningResultBanner(
                     result: result,
                     restoreResult: model.lastRestoreResult,
-                    onRestore: { Task { await model.restoreLastTrashedItems() } },
-                    onDismiss: {
-                        model.lastExecutionResult = nil
-                        model.lastRestoreResult = nil
-                    }
+                    model: model
                 )
             }
 
@@ -381,9 +390,14 @@ struct StorageFolderBrowser: View {
         .sheet(isPresented: $showingConfirmSheet) {
             DeepCleaningConfirmSheet(model: model)
         }
+        .task(id: root.path) {
+            model.configure(root: root, startInDeepCleaning: startInDeepCleaning)
+        }
         .task(id: model.requestID) { await model.load() }
-        .task {
-            if model.deepCleaningEnabled && model.openFileSnapshot == nil {
+        .task(id: model.deepCleaningEnabled) {
+            if !model.deepCleaningEnabled {
+                model.clearStaging()
+            } else if model.openFileSnapshot == nil {
                 await model.refreshOpenFiles()
             }
         }
@@ -404,18 +418,14 @@ struct StorageFolderBrowser: View {
 
 private struct StorageFolderRow: View {
     let entry: StorageFolderEntry
-    let model: StorageBrowserStore
+    @Bindable var model: StorageBrowserStore
 
     var body: some View {
         let assessment = model.assessment(for: entry)
-        let isStaged = model.stagedPaths.contains(entry.path)
 
         HStack(alignment: .top, spacing: 12) {
             if model.deepCleaningEnabled {
-                Toggle("", isOn: Binding(
-                    get: { isStaged },
-                    set: { _ in model.toggleStage(entry) }
-                ))
+                Toggle("", isOn: $model[stagedPath: entry.path])
                 .labelsHidden()
                 .toggleStyle(.checkbox)
                 .disabled(!assessment.canStageForDeletion)
@@ -618,8 +628,7 @@ private struct DeepCleaningConfirmSheet: View {
 private struct DeepCleaningResultBanner: View {
     let result: DeepCleaningExecutionResult
     let restoreResult: TrashRestoreResult?
-    let onRestore: () -> Void
-    let onDismiss: () -> Void
+    let model: StorageBrowserStore
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -638,12 +647,17 @@ private struct DeepCleaningResultBanner: View {
                 }
                 Spacer()
                 if !result.restorable.isEmpty && restoreResult == nil {
-                    Button("Restore from Trash", action: onRestore)
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                    Button("Restore from Trash") {
+                        Task { await model.restoreLastTrashedItems() }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                 }
-                Button("Dismiss", action: onDismiss)
-                    .buttonStyle(.plain)
+                Button("Dismiss") {
+                    model.lastExecutionResult = nil
+                    model.lastRestoreResult = nil
+                }
+                .buttonStyle(.plain)
                     .font(.caption)
             }
 

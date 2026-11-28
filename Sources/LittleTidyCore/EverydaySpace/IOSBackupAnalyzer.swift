@@ -95,7 +95,8 @@ public struct IOSBackupAnalyzer: Sendable {
     }
 
     private static func readPlist(_ url: URL) -> [String: Any]? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        return (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any]
+        (try? Data(contentsOf: url)).flatMap { data in
+            (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any]
+        }
     }
 }

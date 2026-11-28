@@ -49,9 +49,11 @@ struct SmartCareNumber: View {
 
 /// A 30 pt rounded tile with an SF Symbol, tinted by role.
 struct SmartCareTile: View {
+    private static let defaultFill = Color(nsColor: .quaternaryLabelColor).opacity(0.12)
+
     let symbol: String
     var tint: Color = Color.cleanerSecondaryText
-    var fill: Color = Color(nsColor: .quaternaryLabelColor).opacity(0.12)
+    var fill: Color = SmartCareTile.defaultFill
     var size: CGFloat = 30
 
     var body: some View {

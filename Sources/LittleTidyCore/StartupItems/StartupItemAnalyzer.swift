@@ -38,13 +38,16 @@ public struct StartupItemAnalyzer: Sendable {
     }
 
     public func analyze() async -> StartupItemsResult {
-        let found = await entries()
-        let loaded = await loadedLabels()
-        let disabled = await disabledLabels()
+        async let foundTask = entries()
+        async let loadedTask = loadedLabels()
+        async let disabledTask = disabledLabels()
+        let (found, loaded, disabled) = await (foundTask, loadedTask, disabledTask)
 
         var items: [StartupItem] = []
         var issues: [String] = []
         for entry in found {
+            if Task.isCancelled { break }
+            await Task.yield()
             if let issue = entry.issue, entry.executable == nil, !entry.path.hasSuffix(".plist") {
                 issues.append("\(entry.name): \(issue)")
                 continue
@@ -87,17 +90,16 @@ public struct StartupItemAnalyzer: Sendable {
     static func ownerName(from executable: String?) -> String? {
         guard let executable, let range = executable.range(of: ".app/") ?? executable.range(of: ".app", options: .backwards, range: nil, locale: nil) else { return nil }
         let prefix = executable[..<range.lowerBound]
-        guard let name = prefix.split(separator: "/").last else { return nil }
-        return String(name)
+        return prefix.split(separator: "/").last.map(String.init)
     }
 
     private func loadedLabels() async -> Set<String>? {
-        guard let output = try? await runner.run(executable: URL(fileURLWithPath: "/bin/launchctl"), arguments: ["list"]) else { return nil }
-        return StartupItemsParsing.loadedLabels(from: String(decoding: output.standardOutput, as: UTF8.self))
+        (try? await runner.run(executable: URL(fileURLWithPath: "/bin/launchctl"), arguments: ["list"]))
+            .map { StartupItemsParsing.loadedLabels(from: String(decoding: $0.standardOutput, as: UTF8.self)) }
     }
 
     private func disabledLabels() async -> Set<String>? {
-        guard let output = try? await runner.run(executable: URL(fileURLWithPath: "/bin/launchctl"), arguments: ["print-disabled", "gui/\(uid)"]) else { return nil }
-        return StartupItemsParsing.disabledLabels(from: String(decoding: output.standardOutput, as: UTF8.self))
+        (try? await runner.run(executable: URL(fileURLWithPath: "/bin/launchctl"), arguments: ["print-disabled", "gui/\(uid)"]))
+            .map { StartupItemsParsing.disabledLabels(from: String(decoding: $0.standardOutput, as: UTF8.self)) }
     }
 }

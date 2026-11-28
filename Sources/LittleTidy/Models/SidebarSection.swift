@@ -14,14 +14,14 @@ enum SidebarSection: String, CaseIterable, Identifiable {
     case caches
     case cleanupPlan
 
-    var id: String { rawValue }
+    var id: Self { self }
 
     enum Group: String, CaseIterable, Identifiable {
         case system
         case cleanup
         case review
 
-        var id: String { rawValue }
+        var id: Self { self }
 
         var title: String {
             switch self {

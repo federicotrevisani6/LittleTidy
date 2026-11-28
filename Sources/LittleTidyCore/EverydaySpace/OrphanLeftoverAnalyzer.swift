@@ -70,6 +70,7 @@ public struct OrphanLeftoverAnalyzer: Sendable {
                 continue
             }
             for url in children {
+                try Task.checkCancellation()
                 guard let id = Self.identifier(from: url.lastPathComponent), Self.isReverseDNS(id), !id.lowercased().hasPrefix("com.apple.") else { continue }
                 guard !FileSizing.isSymbolicLink(url) else { continue }
                 guard !Self.isInstalled(id.lowercased(), in: installed) else { continue }

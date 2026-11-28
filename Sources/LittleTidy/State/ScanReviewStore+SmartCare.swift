@@ -69,7 +69,7 @@ extension ScanReviewStore {
         }
         let startupCount = startupItems.isEmpty ? startupItemCount : startupItems.count
         if startupCount > 0 {
-            let broken = startupItems.filter(\.isBroken).count
+            let broken = startupItems.count(where: \.isBroken)
             inputs.headlineText[.startupItems] = startupCount == 1 ? "1 item" : "\(startupCount) items"
             inputs.infoText[.startupItems] = broken > 0
                 ? "launchd items start with your Mac. \(broken) point\(broken == 1 ? "s" : "") to something that is gone."
@@ -135,21 +135,25 @@ extension ScanReviewStore {
     }
 
     func refreshTrashPreview() {
+        Task { [weak self] in
+            await self?.refreshTrashPreviewAsync()
+        }
+    }
+
+    func refreshTrashPreviewAsync() async {
         let emptier = makeTrashEmptier()
         let lastCleanup = lastCleanupTrashPaths
-        Task { [weak self] in
-            let outcome: Result<TrashEmptyPreview, Error> = await Task.detached(priority: .utility) {
-                Result { try emptier.preview(lastCleanupPaths: lastCleanup) }
-            }.value
-            guard let self else { return }
-            switch outcome {
-            case .success(let preview):
-                self.trashPreview = preview
-                self.trashNeedsAccess = false
-            case .failure:
-                self.trashPreview = nil
-                self.trashNeedsAccess = true
-            }
+        let outcome: Result<TrashEmptyPreview, Error> = await Task.detached(priority: .utility) {
+            Result { try emptier.preview(lastCleanupPaths: lastCleanup) }
+        }.value
+        guard !Task.isCancelled else { return }
+        switch outcome {
+        case .success(let preview):
+            trashPreview = preview
+            trashNeedsAccess = false
+        case .failure:
+            trashPreview = nil
+            trashNeedsAccess = true
         }
     }
 

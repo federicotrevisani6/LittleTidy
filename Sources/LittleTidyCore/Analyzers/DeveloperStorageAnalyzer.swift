@@ -161,6 +161,8 @@ public actor DeveloperStorageAnalyzer {
             (".kube/http-cache", "Kubernetes HTTP Cache", "kubectl HTTP response cache")
         ]
         for location in packageCacheLocations {
+            try Task.checkCancellation()
+            await Task.yield()
             appendDirectory(
                 homeDirectory.appendingPathComponent(location.path, isDirectory: true),
                 category: .packageCaches,
@@ -179,6 +181,8 @@ public actor DeveloperStorageAnalyzer {
             (".cache/puppeteer", "Puppeteer Browser Binaries", "Downloaded headless Chrome binaries for Puppeteer", "Removing Puppeteer browsers requires redownloading them when needed.")
         ]
         for location in reviewPackageCacheLocations {
+            try Task.checkCancellation()
+            await Task.yield()
             let url = homeDirectory.appendingPathComponent(location.path, isDirectory: true)
             guard fileManager.fileExists(atPath: url.path) else { continue }
             let decision = policy.reinstallablePackageCacheDecision(reason: location.reason)
@@ -353,6 +357,8 @@ public actor DeveloperStorageAnalyzer {
             (".gemini/cache", "Gemini Agent Cache", "Downloaded models and execution cache")
         ]
         for location in aiCacheLocations {
+            try Task.checkCancellation()
+            await Task.yield()
             appendDirectory(
                 homeDirectory.appendingPathComponent(location.path, isDirectory: true),
                 category: .aiCaches,
@@ -378,6 +384,8 @@ public actor DeveloperStorageAnalyzer {
             (".gemini/antigravity/brain", "Antigravity Agent Memory", "Plans, notes, and artifacts kept by the agent")
         ]
         for location in aiArtifactLocations {
+            try Task.checkCancellation()
+            await Task.yield()
             appendDirectory(
                 homeDirectory.appendingPathComponent(location.path, isDirectory: true),
                 category: .aiGeneratedArtifacts,
@@ -461,13 +469,10 @@ public actor DeveloperStorageAnalyzer {
 
     /// Read-only. A failure only means the explanation is not shown.
     private func latestLocalSnapshot() async -> Date? {
-        guard let result = try? await commandRunner.run(
+        (try? await commandRunner.run(
             executable: URL(fileURLWithPath: "/usr/bin/tmutil"),
             arguments: LocalSnapshotInventory.listArguments
-        ) else {
-            return nil
-        }
-        return LocalSnapshotInventory.parseSnapshotDates(result.standardOutput).last
+        )).flatMap { LocalSnapshotInventory.parseSnapshotDates($0.standardOutput).last }
     }
 
     private func simulatorInventory() async -> (items: [DeveloperStorageItem], issues: [DeveloperStorageAccessIssue], toolAvailable: Bool) {
@@ -614,8 +619,7 @@ public actor DeveloperStorageAnalyzer {
     /// Xcode names per-project folders "<Name>-<28 lowercase letters>".
     /// Shared caches such as ModuleCache.noindex do not match.
     private func derivedDataProjectName(_ folderName: String) -> String? {
-        guard let match = folderName.wholeMatch(of: /(.+)-[a-z]{28}/) else { return nil }
-        return String(match.1)
+        folderName.wholeMatch(of: /(.+)-[a-z]{28}/).map { String($0.1) }
     }
 
     private func derivedDataWorkspacePath(_ folder: URL) -> String? {
@@ -668,6 +672,8 @@ public actor DeveloperStorageAnalyzer {
         let deviceURLs = devices.map { root.appendingPathComponent($0.udid, isDirectory: true) }
         let measuredBytes = allocatedBytesUsingDU(at: deviceURLs.filter { fileManager.fileExists(atPath: $0.path) })
         for (device, url) in zip(devices, deviceURLs) {
+            if Task.isCancelled { return }
+            await Task.yield()
             let exists = fileManager.fileExists(atPath: url.path)
             let isActive = device.state.localizedCaseInsensitiveCompare("Booted") == .orderedSame
             items.append(makeItem(
@@ -692,6 +698,8 @@ public actor DeveloperStorageAnalyzer {
             options: [.skipsHiddenFiles]
         )) ?? []
         for child in children where !registered.contains(child.lastPathComponent) {
+            if Task.isCancelled { return }
+            await Task.yield()
             guard (try? child.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { continue }
             let item = makeItem(
                 id: "path:\(child.standardizedFileURL.path)",
@@ -761,6 +769,8 @@ public actor DeveloperStorageAnalyzer {
             let cellar = HomebrewCleanup.cellarDirectory(forExecutable: brew)
             var totalBytes: Int64 = 0
             for formula in formulae {
+                try Task.checkCancellation()
+                await Task.yield()
                 let formulaDir = cellar.appendingPathComponent(formula, isDirectory: true)
                 guard fileManager.fileExists(atPath: formulaDir.path), !isSymbolicLink(formulaDir) else { continue }
                 totalBytes += measure(formulaDir, issues: &issues).bytes

@@ -6,7 +6,7 @@ import SwiftUI
 /// right Settings pane with one click. Nothing here is required: without a
 /// permission the affected cards say "Needs access" and the rest works.
 struct PermissionGuideSheet: View {
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -21,47 +21,7 @@ struct PermissionGuideSheet: View {
             }
 
             ForEach(store.permissionItems) { item in
-                SmartCarePanel {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text(item.kind.title).font(.headline)
-                            Spacer()
-                            PermissionStateChip(state: item.state)
-                        }
-                        Text(item.kind.unlocks)
-                            .font(.callout)
-                            .foregroundStyle(Color.cleanerSecondaryText)
-                            .fixedSize(horizontal: false, vertical: true)
-
-                        if !item.areaStatuses.isEmpty {
-                            VStack(alignment: .leading, spacing: 6) {
-                                ForEach(item.areaStatuses) { areaStatus in
-                                    HStack(spacing: 8) {
-                                        VStack(alignment: .leading, spacing: 1) {
-                                            Text(areaStatus.area.title)
-                                                .font(.subheadline.weight(.medium))
-                                            Text(areaStatus.area.displayPath)
-                                                .font(.caption.monospaced())
-                                                .foregroundStyle(Color.cleanerSecondaryText)
-                                                .lineLimit(1)
-                                                .truncationMode(.middle)
-                                        }
-                                        Spacer(minLength: 8)
-                                        PermissionFolderChip(status: areaStatus.status)
-                                    }
-                                    .padding(.vertical, 2)
-                                }
-                            }
-                            .padding(.top, 2)
-                        }
-
-                        if item.state != .confirmed {
-                            Button("Open System Settings…") { store.openFullDiskAccessSettings() }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                        }
-                    }
-                }
+                PermissionGuideItemPanel(item: item, store: store)
             }
 
             Label("LittleTidy reads these locations on this Mac only. Nothing is sent anywhere.", systemImage: "lock")
@@ -85,6 +45,55 @@ struct PermissionGuideSheet: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             store.recheckPermissions()
+        }
+    }
+}
+
+private struct PermissionGuideItemPanel: View {
+    let item: PermissionItem
+    let store: ScanReviewStore
+
+    var body: some View {
+        SmartCarePanel {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text(item.kind.title).font(.headline)
+                    Spacer()
+                    PermissionStateChip(state: item.state)
+                }
+                Text(item.kind.unlocks)
+                    .font(.callout)
+                    .foregroundStyle(Color.cleanerSecondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if !item.areaStatuses.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(item.areaStatuses) { areaStatus in
+                            HStack(spacing: 8) {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(areaStatus.area.title)
+                                        .font(.subheadline.weight(.medium))
+                                    Text(areaStatus.area.displayPath)
+                                        .font(.caption.monospaced())
+                                        .foregroundStyle(Color.cleanerSecondaryText)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                }
+                                Spacer(minLength: 8)
+                                PermissionFolderChip(status: areaStatus.status)
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    }
+                    .padding(.top, 2)
+                }
+
+                if item.state != .confirmed {
+                    Button("Open System Settings…") { store.openFullDiskAccessSettings() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
+            }
         }
     }
 }

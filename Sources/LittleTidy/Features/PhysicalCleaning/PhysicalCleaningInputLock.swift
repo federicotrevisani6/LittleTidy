@@ -66,13 +66,13 @@ final class LocalKioskInputLock: PhysicalCleaningInputLocking {
         }
 
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
-            guard let self, var currentGate = self.gate else { return event }
+            guard let self, var currentGate = gate else { return event }
             let kind = Self.eventKind(from: event)
             let result = currentGate.handle(kind, at: ProcessInfo.processInfo.systemUptime)
-            self.gate = currentGate
+            gate = currentGate
 
-            if self.lastReportedProgress != result.escapeProgress {
-                self.lastReportedProgress = result.escapeProgress
+            if lastReportedProgress != result.escapeProgress {
+                lastReportedProgress = result.escapeProgress
                 onEscapeProgress(result.escapeProgress)
             }
 

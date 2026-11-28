@@ -39,16 +39,13 @@ struct SettingsView: View {
 // MARK: - 1. General Tab
 
 private struct GeneralSettingsTab: View {
-    @ObservedObject private var updaterManager = UpdaterManager.shared
+    @Bindable private var updaterManager = UpdaterManager.shared
     @Bindable private var physicalCleaning = PhysicalCleaningController.shared
 
     var body: some View {
         Form {
             Section {
-                Toggle("Automatically check for updates", isOn: Binding(
-                    get: { updaterManager.automaticallyChecksForUpdates },
-                    set: { updaterManager.automaticallyChecksForUpdates = $0 }
-                ))
+                Toggle("Automatically check for updates", isOn: $updaterManager.automaticallyChecksForUpdates)
 
                 HStack {
                     Text("Keep LittleTidy current with the latest macOS cleanup rules and safety guards.")
@@ -117,7 +114,7 @@ private struct GeneralSettingsTab: View {
 
 private struct PermissionsSettingsTab: View {
     @State private var fullDiskAccessSnapshot: FullDiskAccessSnapshot = .noneConfirmed()
-    @Bindable private var physicalCleaning = PhysicalCleaningController.shared
+    private let physicalCleaning = PhysicalCleaningController.shared
 
     var body: some View {
         Form {
@@ -288,38 +285,122 @@ private struct PermissionsSettingsTab: View {
     }
 }
 
+// MARK: - Shared Settings Preferences Model
+
+@MainActor
+@Observable
+private final class SettingsPreferencesModel {
+    private let store: ScanPreferencesStore
+
+    var enableTrashWatcher: Bool {
+        didSet {
+            guard enableTrashWatcher != oldValue else { return }
+            persist()
+        }
+    }
+    var includeHiddenFiles: Bool {
+        didSet {
+            guard includeHiddenFiles != oldValue else { return }
+            persist()
+        }
+    }
+    var includeSystemFolders: Bool {
+        didSet {
+            guard includeSystemFolders != oldValue else { return }
+            persist()
+        }
+    }
+    var includeRelatedAppData: Bool {
+        didSet {
+            guard includeRelatedAppData != oldValue else { return }
+            persist()
+        }
+    }
+    var minimumDuplicateSize: Int64 {
+        didSet {
+            guard minimumDuplicateSize != oldValue else { return }
+            persist()
+        }
+    }
+    var largeFileThreshold: Int64 {
+        didSet {
+            guard largeFileThreshold != oldValue else { return }
+            persist()
+        }
+    }
+    var deletionMode: DeletionMode {
+        didSet {
+            guard deletionMode != oldValue else { return }
+            if deletionMode == .permanentDelete && !allowPermanentDeletion {
+                allowPermanentDeletion = true
+            }
+            persist()
+        }
+    }
+    var allowPermanentDeletion: Bool {
+        didSet {
+            guard allowPermanentDeletion != oldValue else { return }
+            persist()
+        }
+    }
+
+    init(store: ScanPreferencesStore = .shared) {
+        self.store = store
+        let loaded = store.load()
+        self.enableTrashWatcher = loaded.enableTrashWatcher
+        self.includeHiddenFiles = loaded.includeHiddenFiles
+        self.includeSystemFolders = loaded.includeSystemFolders
+        self.includeRelatedAppData = loaded.includeRelatedAppData
+        self.minimumDuplicateSize = loaded.minimumDuplicateSize
+        self.largeFileThreshold = loaded.largeFileThreshold
+        self.deletionMode = loaded.deletionMode
+        self.allowPermanentDeletion = loaded.allowPermanentDeletion
+    }
+
+    func resetScanRulesToDefaults() {
+        minimumDuplicateSize = ScanPreferences.default.minimumDuplicateSize
+        largeFileThreshold = ScanPreferences.default.largeFileThreshold
+        includeHiddenFiles = ScanPreferences.default.includeHiddenFiles
+        includeSystemFolders = ScanPreferences.default.includeSystemFolders
+        includeRelatedAppData = ScanPreferences.default.includeRelatedAppData
+        persist()
+    }
+
+    private func persist() {
+        var prefs = store.load()
+        prefs.enableTrashWatcher = enableTrashWatcher
+        prefs.includeHiddenFiles = includeHiddenFiles
+        prefs.includeSystemFolders = includeSystemFolders
+        prefs.includeRelatedAppData = includeRelatedAppData
+        prefs.minimumDuplicateSize = minimumDuplicateSize
+        prefs.largeFileThreshold = largeFileThreshold
+        prefs.deletionMode = deletionMode
+        prefs.allowPermanentDeletion = allowPermanentDeletion
+        store.save(prefs)
+    }
+}
+
 // MARK: - 3. Notifications Tab (with Live Audit)
 
 private struct NotificationsSettingsTab: View {
-    @State private var enableTrashWatcher: Bool
+    private struct AuditTaskID: Equatable {
+        let trashWatcherEnabled: Bool
+        let activationTick: Int
+    }
+
+    @State private var prefsModel = SettingsPreferencesModel()
     @State private var report: NotificationDiagnosticReport?
     @State private var isChecking = false
     @State private var isSendingTest = false
     @State private var testFeedback: (message: String, severity: NotificationDiagnosticSeverity)?
-    private let preferencesStore: ScanPreferencesStore
-
-    init(preferencesStore: ScanPreferencesStore = .shared) {
-        self.preferencesStore = preferencesStore
-        let loaded = preferencesStore.load()
-        _enableTrashWatcher = State(initialValue: loaded.enableTrashWatcher)
-    }
+    @State private var activationTick = 0
+    @State private var previousWatcherEnabled: Bool?
 
     var body: some View {
         Form {
             Section {
                 VStack(alignment: .leading, spacing: 8) {
-                    Toggle("Watch Trash for uninstalled applications", isOn: $enableTrashWatcher)
-                        .onChange(of: enableTrashWatcher) { _, newValue in
-                            var prefs = preferencesStore.load()
-                            prefs.enableTrashWatcher = newValue
-                            preferencesStore.save(prefs)
-                            Task { @MainActor in
-                                if newValue {
-                                    _ = await AppUninstallNotificationManager.shared.requestAuthorization()
-                                }
-                                await runAudit()
-                            }
-                        }
+                    Toggle("Watch Trash for uninstalled applications", isOn: $prefsModel.enableTrashWatcher)
 
                     Text("When an app is moved to ~/.Trash, LittleTidy checks ~/Library for exact bundle-ID leftovers (Application Support, Caches, Preferences, Containers) and alerts you to review them.")
                         .font(.caption)
@@ -427,11 +508,17 @@ private struct NotificationsSettingsTab: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear {
-            Task { await runAudit() }
+        .task(id: AuditTaskID(trashWatcherEnabled: prefsModel.enableTrashWatcher, activationTick: activationTick)) {
+            let enabled = prefsModel.enableTrashWatcher
+            let turnedOnByUser = previousWatcherEnabled == false && enabled
+            previousWatcherEnabled = enabled
+            if turnedOnByUser {
+                _ = await AppUninstallNotificationManager.shared.requestAuthorization()
+            }
+            await runAudit()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            Task { await runAudit() }
+            activationTick += 1
         }
     }
 
@@ -441,7 +528,7 @@ private struct NotificationsSettingsTab: View {
         let trashStatus = FullDiskAccess.probe().status(for: .trash)
         report = await AppUninstallNotificationManager.shared.diagnose(
             trashAccessStatus: trashStatus,
-            trashWatcherEnabled: enableTrashWatcher
+            trashWatcherEnabled: prefsModel.enableTrashWatcher
         )
     }
 
@@ -494,22 +581,7 @@ private struct NotificationsSettingsTab: View {
 // MARK: - 4. Scanning Tab
 
 private struct ScanningSettingsTab: View {
-    @State private var includeHiddenFiles: Bool
-    @State private var includeSystemFolders: Bool
-    @State private var includeRelatedAppData: Bool
-    @State private var minimumDuplicateSize: Int64
-    @State private var largeFileThreshold: Int64
-    private let preferencesStore: ScanPreferencesStore
-
-    init(preferencesStore: ScanPreferencesStore = .shared) {
-        self.preferencesStore = preferencesStore
-        let loaded = preferencesStore.load()
-        _includeHiddenFiles = State(initialValue: loaded.includeHiddenFiles)
-        _includeSystemFolders = State(initialValue: loaded.includeSystemFolders)
-        _includeRelatedAppData = State(initialValue: loaded.includeRelatedAppData)
-        _minimumDuplicateSize = State(initialValue: loaded.minimumDuplicateSize)
-        _largeFileThreshold = State(initialValue: loaded.largeFileThreshold)
-    }
+    @State private var prefsModel = SettingsPreferencesModel()
 
     var body: some View {
         Form {
@@ -519,26 +591,24 @@ private struct ScanningSettingsTab: View {
                         Text("Duplicate minimum size")
                             .font(.subheadline)
                         Stepper(
-                            ByteCountFormatter.cleanerString(from: minimumDuplicateSize),
-                            value: $minimumDuplicateSize,
+                            ByteCountFormatter.cleanerString(from: prefsModel.minimumDuplicateSize),
+                            value: $prefsModel.minimumDuplicateSize,
                             in: 0...100_000_000,
                             step: 500_000
                         )
                         .controlSize(.small)
-                        .onChange(of: minimumDuplicateSize) { _, _ in savePreferences() }
                     }
 
                     GridRow {
                         Text("Large file threshold")
                             .font(.subheadline)
                         Stepper(
-                            ByteCountFormatter.cleanerString(from: largeFileThreshold),
-                            value: $largeFileThreshold,
+                            ByteCountFormatter.cleanerString(from: prefsModel.largeFileThreshold),
+                            value: $prefsModel.largeFileThreshold,
                             in: 1_000_000...20_000_000_000,
                             step: 100_000_000
                         )
                         .controlSize(.small)
-                        .onChange(of: largeFileThreshold) { _, _ in savePreferences() }
                     }
                 }
                 .padding(.vertical, 4)
@@ -548,14 +618,11 @@ private struct ScanningSettingsTab: View {
 
             Section {
                 VStack(alignment: .leading, spacing: 10) {
-                    Toggle("Include dotfiles and hidden items in general scans", isOn: $includeHiddenFiles)
-                        .onChange(of: includeHiddenFiles) { _, _ in savePreferences() }
+                    Toggle("Include dotfiles and hidden items in general scans", isOn: $prefsModel.includeHiddenFiles)
 
-                    Toggle("Scan system-level temporary and Library caches", isOn: $includeSystemFolders)
-                        .onChange(of: includeSystemFolders) { _, _ in savePreferences() }
+                    Toggle("Scan system-level temporary and Library caches", isOn: $prefsModel.includeSystemFolders)
 
-                    Toggle("Include exact bundle-ID related data when uninstalling apps", isOn: $includeRelatedAppData)
-                        .onChange(of: includeRelatedAppData) { _, _ in savePreferences() }
+                    Toggle("Include exact bundle-ID related data when uninstalling apps", isOn: $prefsModel.includeRelatedAppData)
                 }
                 .padding(.vertical, 4)
             } header: {
@@ -566,12 +633,7 @@ private struct ScanningSettingsTab: View {
                 HStack {
                     Spacer()
                     Button("Reset Scan Rules to Defaults") {
-                        minimumDuplicateSize = ScanPreferences.default.minimumDuplicateSize
-                        largeFileThreshold = ScanPreferences.default.largeFileThreshold
-                        includeHiddenFiles = ScanPreferences.default.includeHiddenFiles
-                        includeSystemFolders = ScanPreferences.default.includeSystemFolders
-                        includeRelatedAppData = ScanPreferences.default.includeRelatedAppData
-                        savePreferences()
+                        prefsModel.resetScanRulesToDefaults()
                     }
                     .controlSize(.small)
                 }
@@ -579,55 +641,29 @@ private struct ScanningSettingsTab: View {
         }
         .formStyle(.grouped)
     }
-
-    private func savePreferences() {
-        var prefs = preferencesStore.load()
-        prefs.includeHiddenFiles = includeHiddenFiles
-        prefs.includeSystemFolders = includeSystemFolders
-        prefs.includeRelatedAppData = includeRelatedAppData
-        prefs.minimumDuplicateSize = minimumDuplicateSize
-        prefs.largeFileThreshold = largeFileThreshold
-        preferencesStore.save(prefs)
-    }
 }
 
 // MARK: - 5. Deletion & Safety Tab
 
 private struct DeletionSafetySettingsTab: View {
-    @State private var deletionMode: DeletionMode
-    @State private var allowPermanentDeletion: Bool
+    @State private var prefsModel = SettingsPreferencesModel()
     @State private var showForceDeleteTool = false
     @State private var droppedURLsToForceDelete: [URL] = []
     @State private var showingForceDeleteConfirmation = false
     @State private var forceDeleteResultMessage: String?
     @State private var isForceDeleteTargeted = false
 
-    private let preferencesStore: ScanPreferencesStore
-
-    init(preferencesStore: ScanPreferencesStore = .shared) {
-        self.preferencesStore = preferencesStore
-        let loaded = preferencesStore.load()
-        _deletionMode = State(initialValue: loaded.deletionMode)
-        _allowPermanentDeletion = State(initialValue: loaded.allowPermanentDeletion)
-    }
-
     var body: some View {
         Form {
             Section {
                 VStack(alignment: .leading, spacing: 12) {
-                    Picker("Default Deletion Mode", selection: $deletionMode) {
+                    Picker("Default Deletion Mode", selection: $prefsModel.deletionMode) {
                         Text("Move to Trash (Safe, Reversible)").tag(DeletionMode.moveToTrash)
                         Text("Permanently Delete (Skip Trash)").tag(DeletionMode.permanentDelete)
                     }
                     .pickerStyle(.radioGroup)
-                    .onChange(of: deletionMode) { _, newMode in
-                        if newMode == .permanentDelete {
-                            allowPermanentDeletion = true
-                        }
-                        savePreferences()
-                    }
 
-                    if deletionMode == .permanentDelete {
+                    if prefsModel.deletionMode == .permanentDelete {
                         HStack(spacing: 8) {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .foregroundStyle(Color.cleanerDanger)
@@ -650,9 +686,8 @@ private struct DeletionSafetySettingsTab: View {
             }
 
             Section {
-                Toggle("Allow Permanent Deletion in Deep Cleaning & Git Worktrees", isOn: $allowPermanentDeletion)
-                    .disabled(deletionMode == .permanentDelete)
-                    .onChange(of: allowPermanentDeletion) { _, _ in savePreferences() }
+                Toggle("Allow Permanent Deletion in Deep Cleaning & Git Worktrees", isOn: $prefsModel.allowPermanentDeletion)
+                    .disabled(prefsModel.deletionMode == .permanentDelete)
                 Text("Enables the opt-in permanent delete option in Deep Cleaning Mode and Git worktree removal. Regular scans still follow your default deletion mode above.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -742,13 +777,6 @@ private struct DeletionSafetySettingsTab: View {
         }
     }
 
-    private func savePreferences() {
-        var prefs = preferencesStore.load()
-        prefs.deletionMode = deletionMode
-        prefs.allowPermanentDeletion = allowPermanentDeletion
-        preferencesStore.save(prefs)
-    }
-
     private func chooseFilesToForceDelete() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
@@ -767,6 +795,7 @@ private struct DeletionSafetySettingsTab: View {
         Task { @MainActor in
             var urls: [URL] = []
             for provider in providers {
+                if Task.isCancelled { return }
                 if let url = await withCheckedContinuation({ (continuation: CheckedContinuation<URL?, Never>) in
                     _ = provider.loadObject(ofClass: URL.self) { url, _ in
                         continuation.resume(returning: url)

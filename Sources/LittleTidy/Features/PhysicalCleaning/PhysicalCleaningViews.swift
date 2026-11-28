@@ -67,7 +67,7 @@ struct PhysicalCleaningCard: View {
 }
 
 struct PhysicalCleaningSetupSheet: View {
-    @Bindable var controller: PhysicalCleaningController
+    let controller: PhysicalCleaningController
 
     private var canStartWithCurrentSelection: Bool {
         if controller.configuration.lockMode.requiresSystemInputPermission {

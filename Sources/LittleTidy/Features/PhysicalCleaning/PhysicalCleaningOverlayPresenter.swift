@@ -116,7 +116,8 @@ final class BlackoutOverlayPresenter: PhysicalCleaningOverlayPresenting {
                 }
 
                 if isPrimary {
-                    let rootView = BlackoutPrimaryHUDView(state: state, onHoldUnlock: onHoldUnlock)
+                    let action = HoldUnlockAction(perform: onHoldUnlock)
+                    let rootView = BlackoutPrimaryHUDView(state: state, unlockAction: action)
                     window.contentView = NSHostingView(rootView: rootView)
                 } else {
                     let blankView = NSView(frame: screen.frame)
@@ -160,7 +161,7 @@ final class BlackoutOverlayPresenter: PhysicalCleaningOverlayPresenting {
                 window.disablesDirectTouchSystemGestures = true
             }
             window.contentView = NSHostingView(
-                rootView: FloatingCleaningHUDView(state: state, onHoldUnlock: onHoldUnlock)
+                rootView: FloatingCleaningHUDView(state: state, unlockAction: HoldUnlockAction(perform: onHoldUnlock))
             )
             window.makeKeyAndOrderFront(nil)
             windows.append(window)
@@ -192,9 +193,21 @@ final class BlackoutOverlayPresenter: PhysicalCleaningOverlayPresenting {
 
 // MARK: - Overlay SwiftUI Views
 
+private struct HoldUnlockAction: Equatable {
+    let id = UUID()
+    let perform: @MainActor () -> Void
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
+
+    @MainActor
+    func callAsFunction() {
+        perform()
+    }
+}
+
 private struct BlackoutPrimaryHUDView: View {
     let state: PhysicalCleaningOverlayState
-    let onHoldUnlock: () -> Void
+    let unlockAction: HoldUnlockAction
 
     private var hudOpacity: Double {
         if state.escapeProgress.taps > 0 {
@@ -233,7 +246,7 @@ private struct BlackoutPrimaryHUDView: View {
                     if !state.configuration.lockTrackpad {
                         HoldToUnlockButton(
                             duration: PhysicalCleaningConfiguration.defaultHoldToUnlockSeconds,
-                            onComplete: onHoldUnlock
+                            unlockAction: unlockAction
                         )
                         .padding(.top, 4)
                     }
@@ -250,7 +263,7 @@ private struct BlackoutPrimaryHUDView: View {
 
 private struct FloatingCleaningHUDView: View {
     let state: PhysicalCleaningOverlayState
-    let onHoldUnlock: () -> Void
+    let unlockAction: HoldUnlockAction
 
     var body: some View {
         VStack(spacing: 10) {
@@ -276,7 +289,7 @@ private struct FloatingCleaningHUDView: View {
             if !state.configuration.lockTrackpad {
                 HoldToUnlockButton(
                     duration: PhysicalCleaningConfiguration.defaultHoldToUnlockSeconds,
-                    onComplete: onHoldUnlock
+                    unlockAction: unlockAction
                 )
             }
         }
@@ -320,7 +333,7 @@ private struct EscapeProgressDots: View {
 
 private struct HoldToUnlockButton: View {
     let duration: TimeInterval
-    let onComplete: () -> Void
+    let unlockAction: HoldUnlockAction
 
     @State private var isPressing = false
     @State private var progress: Double = 0
@@ -330,11 +343,9 @@ private struct HoldToUnlockButton: View {
         ZStack(alignment: .leading) {
             Capsule()
                 .fill(.white.opacity(0.12))
-            GeometryReader { geo in
-                Capsule()
-                    .fill(.white.opacity(0.32))
-                    .frame(width: geo.size.width * progress)
-            }
+            Capsule()
+                .fill(.white.opacity(0.32))
+                .scaleEffect(x: progress, y: 1, anchor: .leading)
             HStack(spacing: 6) {
                 Image(systemName: "lock.open")
                     .font(.caption.weight(.semibold))
@@ -374,7 +385,7 @@ private struct HoldToUnlockButton: View {
                 progress = min(1.0, elapsed / duration)
                 if elapsed >= duration {
                     isPressing = false
-                    onComplete()
+                    unlockAction()
                     return
                 }
                 try? await Task.sleep(for: .milliseconds(25))

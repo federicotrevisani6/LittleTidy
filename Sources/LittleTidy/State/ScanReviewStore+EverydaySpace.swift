@@ -19,40 +19,44 @@ extension ScanReviewStore {
     }
 
     func scanEverydaySpace() {
+        Task { [weak self] in
+            await self?.scanEverydaySpaceAsync()
+        }
+    }
+
+    func scanEverydaySpaceAsync() async {
         guard !isScanningEveryday else { return }
         isScanningEveryday = true
+        defer { isScanningEveryday = false }
         let downloadsApproved = isDownloadsApproved
         let appRoots = self.appRoots
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
-        Task { [weak self] in
-            let scanned = await Task.detached(priority: .utility) { () -> [EverydayScanResult] in
-                func run(_ kind: EverydaySpaceKind, _ analyze: () throws -> [EverydaySpaceItem]) -> EverydayScanResult {
-                    do {
-                        return EverydayScanResult(kind: kind, items: try analyze())
-                    } catch EverydayAccessError.needsAccess {
-                        return EverydayScanResult(kind: kind, items: [], problem: .needsAccess)
-                    } catch {
-                        return EverydayScanResult(kind: kind, items: [])
-                    }
+        let scanned = await Task.detached(priority: .utility) { () -> [EverydayScanResult] in
+            func run(_ kind: EverydaySpaceKind, _ analyze: () throws -> [EverydaySpaceItem]) -> EverydayScanResult {
+                do {
+                    return EverydayScanResult(kind: kind, items: try analyze())
+                } catch EverydayAccessError.needsAccess {
+                    return EverydayScanResult(kind: kind, items: [], problem: .needsAccess)
+                } catch {
+                    return EverydayScanResult(kind: kind, items: [])
                 }
-                var found: [EverydayScanResult] = []
-                if downloadsApproved {
-                    found.append(run(.installers) { try DownloadsClutterAnalyzer().analyze() })
-                } else {
-                    found.append(EverydayScanResult(kind: .installers, items: [], problem: .folderNotApproved))
-                }
-                found.append(run(.iosBackups) { try IOSBackupAnalyzer().analyze() })
-                found.append(run(.mailDownloads) { try MailDownloadsAnalyzer().analyze() })
-                return found
-            }.value
-            var results = scanned
-            if let leftovers = try? await OrphanLeftoverAnalyzer(appRoots: appRoots, runningBundleIDs: { running }).analyze() {
-                results.append(leftovers)
             }
-            guard let self else { return }
-            self.everydayResults = Dictionary(uniqueKeysWithValues: results.map { ($0.kind, $0) })
-            self.isScanningEveryday = false
+            var found: [EverydayScanResult] = []
+            if downloadsApproved {
+                found.append(run(.installers) { try DownloadsClutterAnalyzer().analyze() })
+            } else {
+                found.append(EverydayScanResult(kind: .installers, items: [], problem: .folderNotApproved))
+            }
+            found.append(run(.iosBackups) { try IOSBackupAnalyzer().analyze() })
+            found.append(run(.mailDownloads) { try MailDownloadsAnalyzer().analyze() })
+            return found
+        }.value
+        var results = scanned
+        if let leftovers = try? await OrphanLeftoverAnalyzer(appRoots: appRoots, runningBundleIDs: { running }).analyze() {
+            results.append(leftovers)
         }
+        guard !Task.isCancelled else { return }
+        everydayResults = Dictionary(uniqueKeysWithValues: results.map { ($0.kind, $0) })
     }
 
     // MARK: - Review

@@ -4,7 +4,7 @@ import SwiftUI
 /// The launchd items that start with the Mac, explained. Only this user's own
 /// items can be switched, and switching never deletes a file.
 struct StartupItemsSheet: View {
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
     @Environment(\.dismiss) private var dismiss
 
     private var broken: [StartupItem] { store.startupItems.filter(\.isBroken) }
@@ -92,7 +92,7 @@ private struct StartupItemsSection: View {
     let title: String
     let items: [StartupItem]
     let note: String?
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -109,7 +109,7 @@ private struct StartupItemsSection: View {
 
 private struct StartupItemRow: View {
     let item: StartupItem
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
 
     var body: some View {
         SmartCarePanel {
@@ -139,14 +139,11 @@ private struct StartupItemRow: View {
 
 private struct StartupItemControl: View {
     let item: StartupItem
-    @ObservedObject var store: ScanReviewStore
+    @Bindable var store: ScanReviewStore
 
     var body: some View {
         if item.canChange {
-            Toggle("Starts at login", isOn: Binding(
-                get: { item.isDisabled != true },
-                set: { store.setStartsAtLogin($0, item: item) }
-            ))
+            Toggle("Starts at login", isOn: $store[startsAtLogin: item.id])
             .toggleStyle(.switch)
             .labelsHidden()
             .disabled(store.changingStartupItemID != nil)

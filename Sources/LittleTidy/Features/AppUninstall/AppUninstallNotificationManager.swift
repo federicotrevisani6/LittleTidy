@@ -310,10 +310,8 @@ final class AppUninstallNotificationManager: NSObject, UNUserNotificationCenterD
             URL(string: "x-apple.systempreferences:com.apple.preference.notifications")
         ].compactMap { $0 }
 
-        for url in targetedURLs {
-            if NSWorkspace.shared.open(url) {
-                return
-            }
+        for url in targetedURLs where NSWorkspace.shared.open(url) {
+            return
         }
     }
 

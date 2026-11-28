@@ -3,7 +3,7 @@ import LittleTidyCore
 import SwiftUI
 
 struct SmartCareView: View {
-    @ObservedObject var store: ScanReviewStore
+    @Bindable var store: ScanReviewStore
     let systemCare: SystemCareStore
 
     @State private var showTrashSheet = false
@@ -34,10 +34,7 @@ struct SmartCareView: View {
                     SmartCareSummaryPanel(
                         cards: currentCards,
                         store: store,
-                        onPrepareCleanAll: {
-                            store.prepareCleanAllSafe()
-                            showCleanAllSheet = store.cleanAllPlan != nil
-                        }
+                        showCleanAllSheet: $showCleanAllSheet
                     )
                     ForEach(SmartCareGroup.allCases) { group in
                         SmartCareGroupSection(
@@ -51,12 +48,7 @@ struct SmartCareView: View {
                         SmartCareEmptyTrashAction(ownerID: ObjectIdentifier(store)) { showTrashSheet = true }
                     )
                 } else {
-                    SmartCarePreScanView(
-                        onScan: {
-                            store.startSmartCareScan()
-                            if !systemCare.isScanning { systemCare.scan() }
-                        }
-                    )
+                    SmartCarePreScanView(store: store, systemCare: systemCare)
                 }
             }
             .padding(24)
@@ -68,14 +60,8 @@ struct SmartCareView: View {
                 SmartCareScanButton(
                     isScanning: store.isScanning,
                     hasResults: hasResults,
-                    onAction: {
-                        if store.isScanning {
-                            store.startOrCancelScan()
-                        } else {
-                            store.startSmartCareScan()
-                            if !systemCare.isScanning { systemCare.scan() }
-                        }
-                    }
+                    store: store,
+                    systemCare: systemCare
                 )
             }
         }
@@ -89,9 +75,13 @@ struct SmartCareView: View {
                 showTrashSheet = true
             }
         }) {
-            CleanAllSafeSheet(store: store) {
-                openTrashSheetAfterCleanAll = true
-            }
+            CleanAllSafeSheet(store: store)
+                .environment(
+                    \.smartCareEmptyTrashAction,
+                    SmartCareEmptyTrashAction(ownerID: ObjectIdentifier(store)) {
+                        openTrashSheetAfterCleanAll = true
+                    }
+                )
         }
         .sheet(item: $store.everydayReviewKind, onDismiss: {
             if openTrashSheetAfterEveryday {
@@ -99,10 +89,14 @@ struct SmartCareView: View {
                 showTrashSheet = true
             }
         }) { kind in
-            EverydayReviewSheet(kind: kind, store: store) {
-                openTrashSheetAfterEveryday = true
-                store.dismissEverydayReview()
-            }
+            EverydayReviewSheet(kind: kind, store: store)
+                .environment(
+                    \.smartCareEmptyTrashAction,
+                    SmartCareEmptyTrashAction(ownerID: ObjectIdentifier(store)) {
+                        openTrashSheetAfterEveryday = true
+                        store.dismissEverydayReview()
+                    }
+                )
         }
         .sheet(isPresented: $store.showStartupItems) {
             StartupItemsSheet(store: store)
@@ -111,15 +105,20 @@ struct SmartCareView: View {
             PermissionGuideSheet(store: store)
         }
         .onAppear {
-            if store.trashPreview == nil && !store.trashNeedsAccess { store.refreshTrashPreview() }
             store.presentPermissionGuideIfNeeded()
+        }
+        .task {
+            if store.trashPreview == nil && !store.trashNeedsAccess {
+                await store.refreshTrashPreviewAsync()
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             store.recheckPermissions()
         }
-        .onChange(of: store.scanRoots) { _, _ in
+        .task(id: store.scanRootsRevision) {
             // A newly approved Downloads folder shows up without pressing Scan.
-            if hasResults { store.scanEverydaySpace() }
+            guard store.scanRootsRevision > 0, hasResults else { return }
+            await store.scanEverydaySpaceAsync()
         }
     }
 
@@ -138,10 +137,18 @@ struct SmartCareView: View {
 private struct SmartCareScanButton: View {
     let isScanning: Bool
     let hasResults: Bool
-    let onAction: () -> Void
+    let store: ScanReviewStore
+    let systemCare: SystemCareStore
 
     var body: some View {
-        Button(action: onAction) {
+        Button {
+            if store.isScanning {
+                store.startOrCancelScan()
+            } else {
+                store.startSmartCareScan()
+                if !systemCare.isScanning { systemCare.scan() }
+            }
+        } label: {
             Label(
                 isScanning ? "Cancel" : (hasResults ? "Scan Again" : "Scan"),
                 systemImage: isScanning ? "xmark.circle" : (hasResults ? "arrow.clockwise" : "sparkle.magnifyingglass")
@@ -178,7 +185,8 @@ private struct SmartCareScanProgressView: View {
 }
 
 private struct SmartCarePreScanView: View {
-    let onScan: () -> Void
+    let store: ScanReviewStore
+    let systemCare: SystemCareStore
 
     var body: some View {
         VStack(spacing: 14) {
@@ -189,7 +197,10 @@ private struct SmartCarePreScanView: View {
                 .foregroundStyle(Color.cleanerSecondaryText)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 420)
-            Button(action: onScan) {
+            Button {
+                store.startSmartCareScan()
+                if !systemCare.isScanning { systemCare.scan() }
+            } label: {
                 Label("Scan", systemImage: "sparkle.magnifyingglass")
             }
             .buttonStyle(.borderedProminent)
@@ -202,8 +213,8 @@ private struct SmartCarePreScanView: View {
 
 private struct SmartCareSummaryPanel: View {
     let cards: [SmartCareCard]
-    @ObservedObject var store: ScanReviewStore
-    let onPrepareCleanAll: () -> Void
+    let store: ScanReviewStore
+    @Binding var showCleanAllSheet: Bool
 
     var body: some View {
         let headline = SmartCareBuilder.headline(for: cards)
@@ -214,10 +225,13 @@ private struct SmartCareSummaryPanel: View {
             SmartCareSafeBlock(
                 safeBytes: headline.safeBytes,
                 isScanningDeveloperStorage: store.isScanningDeveloperStorage,
-                candidate: candidate,
+                hasIrreversibleItems: candidate.hasIrreversibleItems,
+                isCandidateEmpty: candidate.isEmpty,
+                candidateTotalBytes: candidate.totalBytes,
                 permanentBytes: permanentBytes,
                 canCleanAllSafe: store.canCleanAllSafe,
-                onPrepareCleanAll: onPrepareCleanAll
+                store: store,
+                showCleanAllSheet: $showCleanAllSheet
             )
             Divider()
             SmartCareReviewBlock(reviewBytes: headline.reviewBytes)
@@ -229,10 +243,13 @@ private struct SmartCareSummaryPanel: View {
 private struct SmartCareSafeBlock: View {
     let safeBytes: Int64
     let isScanningDeveloperStorage: Bool
-    let candidate: SmartCareCleanPlan
+    let hasIrreversibleItems: Bool
+    let isCandidateEmpty: Bool
+    let candidateTotalBytes: Int64
     let permanentBytes: Int64
     let canCleanAllSafe: Bool
-    let onPrepareCleanAll: () -> Void
+    let store: ScanReviewStore
+    @Binding var showCleanAllSheet: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -255,17 +272,20 @@ private struct SmartCareSafeBlock: View {
                 .font(.subheadline)
                 .foregroundStyle(Color.cleanerSecondaryText)
 
-            Button(action: onPrepareCleanAll) {
+            Button {
+                store.prepareCleanAllSafe()
+                showCleanAllSheet = store.cleanAllPlan != nil
+            } label: {
                 HStack(spacing: 6) {
-                    if candidate.hasIrreversibleItems { Image(systemName: "exclamationmark.triangle.fill") }
-                    Text(candidate.isEmpty ? "Nothing safe to clean" : "Clean \(ByteCountFormatter.cleanerString(from: candidate.totalBytes)) Safely…")
+                    if hasIrreversibleItems { Image(systemName: "exclamationmark.triangle.fill") }
+                    Text(isCandidateEmpty ? "Nothing safe to clean" : "Clean \(ByteCountFormatter.cleanerString(from: candidateTotalBytes)) Safely…")
                 }
             }
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.capsule)
             .controlSize(.large)
             .disabled(!canCleanAllSafe)
-            .accessibilityLabel(candidate.isEmpty ? "Nothing safe to clean" : "Clean \(ByteCountFormatter.cleanerString(from: candidate.totalBytes)) safely")
+            .accessibilityLabel(isCandidateEmpty ? "Nothing safe to clean" : "Clean \(ByteCountFormatter.cleanerString(from: candidateTotalBytes)) safely")
 
             if permanentBytes > 0 {
                 Label("Includes \(ByteCountFormatter.cleanerString(from: permanentBytes)) removed for good.", systemImage: "exclamationmark.triangle.fill")
@@ -301,7 +321,7 @@ private struct SmartCareReviewBlock: View {
     }
 }
 
-private struct SmartCareEmptyTrashAction: Equatable {
+struct SmartCareEmptyTrashAction: Equatable {
     let ownerID: ObjectIdentifier?
     let perform: () -> Void
 
@@ -319,14 +339,14 @@ private struct SmartCareEmptyTrashAction: Equatable {
     }
 }
 
-private extension EnvironmentValues {
+extension EnvironmentValues {
     @Entry var smartCareEmptyTrashAction = SmartCareEmptyTrashAction()
 }
 
 private struct SmartCareGroupSection: View {
     let group: SmartCareGroup
     let cards: [SmartCareCard]
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -345,8 +365,7 @@ private struct SmartCareGroupSection: View {
 
 private struct SmartCareGroupCardRow: View {
     let card: SmartCareCard
-    @ObservedObject var store: ScanReviewStore
-    @Environment(\.smartCareEmptyTrashAction) private var onEmptyTrash
+    let store: ScanReviewStore
 
     private var isBusy: Bool {
         store.isScanning || store.isScanningDeveloperStorage || store.isCleaningDeveloperStorage
@@ -366,12 +385,7 @@ private struct SmartCareGroupCardRow: View {
             leftOutBytes: card.leftOutBytes,
             permanentBytes: permanentBytes,
             isBusy: isBusy,
-            review: { store.reviewSmartCare(card) },
-            clean: { store.prepareSmartCareClean(card) },
-            allowAccess: { store.showPermissionGuide = true },
-            chooseFolder: { store.chooseFolders() },
-            openTrash: { store.openTrash() },
-            emptyTrash: { onEmptyTrash() }
+            store: store
         )
     }
 }

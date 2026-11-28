@@ -27,6 +27,7 @@ public enum DeveloperToolCommandError: LocalizedError, Equatable {
 }
 
 public protocol DeveloperToolCommandRunning: Sendable {
+    @discardableResult
     func run(executable: URL, arguments: [String]) async throws -> DeveloperToolCommandResult
 }
 

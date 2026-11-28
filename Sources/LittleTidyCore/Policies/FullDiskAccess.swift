@@ -65,8 +65,9 @@ public enum ProtectedArea: String, CaseIterable, Identifiable, Sendable {
     }
 
     public func fallbackURL(homeDirectory: String = NSHomeDirectory()) -> URL? {
-        guard let fallbackRelativePath else { return nil }
-        return URL(fileURLWithPath: (homeDirectory as NSString).appendingPathComponent(fallbackRelativePath), isDirectory: true)
+        fallbackRelativePath.map {
+            URL(fileURLWithPath: (homeDirectory as NSString).appendingPathComponent($0), isDirectory: true)
+        }
     }
 }
 
@@ -143,7 +144,7 @@ public struct FullDiskAccessSnapshot: Equatable, Sendable {
         guard !checked.isEmpty else {
             return status(for: .libraryCaches) == .allowed ? .full : .none
         }
-        let allowedCount = checked.filter { status(for: $0) == .allowed }.count
+        let allowedCount = checked.count { status(for: $0) == .allowed }
         if allowedCount == checked.count {
             return .full
         }

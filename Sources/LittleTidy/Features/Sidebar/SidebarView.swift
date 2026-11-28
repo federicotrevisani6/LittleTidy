@@ -2,17 +2,12 @@ import LittleTidyCore
 import SwiftUI
 
 struct SidebarView: View {
-    @ObservedObject var store: ScanReviewStore
+    @Bindable var store: ScanReviewStore
 
     var body: some View {
         List(selection: $store.selectedSection) {
             ForEach(SidebarSection.Group.allCases) { group in
-                Section(group.title) {
-                    ForEach(group.sections) { section in
-                        SidebarRow(section: section, store: store)
-                            .tag(section)
-                    }
-                }
+                SidebarGroupSection(group: group, store: store)
             }
         }
         .listStyle(.sidebar)
@@ -20,9 +15,23 @@ struct SidebarView: View {
     }
 }
 
+private struct SidebarGroupSection: View {
+    let group: SidebarSection.Group
+    let store: ScanReviewStore
+
+    var body: some View {
+        Section(group.title) {
+            ForEach(group.sections) { section in
+                SidebarRow(section: section, store: store)
+                    .tag(section)
+            }
+        }
+    }
+}
+
 private struct SidebarRow: View {
     let section: SidebarSection
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
 
     var body: some View {
         Label(section.title, systemImage: section.systemImage)

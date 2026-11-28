@@ -3,7 +3,7 @@ import LittleTidyCore
 import SwiftUI
 
 struct DeveloperStorageView: View {
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
     @State private var showingCleanupConfirmation = false
     @State private var showingSnapshotReleaseConfirmation = false
     @State private var pendingSimulatorResetItems: [DeveloperStorageItem] = []
@@ -16,12 +16,12 @@ struct DeveloperStorageView: View {
                 DeveloperStorageHeader(
                     isScanning: store.isScanningDeveloperStorage,
                     totalBytes: store.totalDeveloperBytes,
-                    refresh: store.refreshDeveloperStorage,
-                    openHomebrewPackages: { showingHomebrewPackages = true }
+                    store: store,
+                    showingHomebrewPackages: $showingHomebrewPackages
                 )
 
                 if let error = store.developerStorageErrorMessage {
-                    DeveloperStorageErrorBanner(message: error, retry: store.refreshDeveloperStorage)
+                    DeveloperStorageErrorBanner(message: error, store: store)
                 }
 
                 DeveloperStorageSummary(
@@ -50,10 +50,9 @@ struct DeveloperStorageView: View {
                         isCleaning: store.isCleaningDeveloperStorage,
                         isXcodeRunning: store.isXcodeRunning,
                         itemsWaitingForXcode: store.selectedDeveloperStorageItemsWaitingForXcode,
-                        deletionMode: store.deletionMode
-                    ) {
-                        showingCleanupConfirmation = true
-                    }
+                        deletionMode: store.deletionMode,
+                        showingCleanupConfirmation: $showingCleanupConfirmation
+                    )
                 }
 
                 if let result = store.developerCleanupResult {
@@ -66,10 +65,9 @@ struct DeveloperStorageView: View {
                         releasableBytes: store.snapshotReleasableBytes,
                         isReleasing: store.isReleasingSnapshotSpace,
                         result: store.snapshotReleaseResult,
-                        errorMessage: store.snapshotReleaseErrorMessage
-                    ) {
-                        showingSnapshotReleaseConfirmation = true
-                    }
+                        errorMessage: store.snapshotReleaseErrorMessage,
+                        showingSnapshotReleaseConfirmation: $showingSnapshotReleaseConfirmation
+                    )
                 }
 
                 if store.developerStorageInventory.items.isEmpty, !store.isScanningDeveloperStorage {
@@ -82,10 +80,8 @@ struct DeveloperStorageView: View {
                                 category: category,
                                 items: items,
                                 store: store,
-                                onResetSimulators: { devices in
-                                    pendingSimulatorResetItems = devices
-                                    showingSimulatorResetConfirmation = !devices.isEmpty
-                                }
+                                pendingSimulatorResetItems: $pendingSimulatorResetItems,
+                                showingSimulatorResetConfirmation: $showingSimulatorResetConfirmation
                             )
                         }
                     }
@@ -138,7 +134,7 @@ struct DeveloperStorageView: View {
             Text(simulatorResetConfirmationMessage)
         }
         .sheet(isPresented: $showingHomebrewPackages) {
-            HomebrewPackagesSheet(onDidMutate: store.refreshDeveloperStorage)
+            HomebrewPackagesSheet(store: store)
         }
         .onAppear(perform: store.refreshXcodeRunningState)
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { _ in
@@ -214,8 +210,8 @@ struct DeveloperStorageView: View {
 private struct DeveloperStorageHeader: View {
     let isScanning: Bool
     let totalBytes: Int64
-    let refresh: () -> Void
-    let openHomebrewPackages: () -> Void
+    let store: ScanReviewStore
+    @Binding var showingHomebrewPackages: Bool
 
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
@@ -232,11 +228,15 @@ private struct DeveloperStorageHeader: View {
                 Text(ByteCountFormatter.cleanerString(from: totalBytes))
                     .font(.title3.weight(.bold).monospacedDigit())
                 HStack(spacing: 8) {
-                    Button(action: openHomebrewPackages) {
+                    Button {
+                        showingHomebrewPackages = true
+                    } label: {
                         Label("Homebrew Packages…", systemImage: "shippingbox")
                     }
                     .controlSize(.small)
-                    Button(action: refresh) {
+                    Button {
+                        store.refreshDeveloperStorage()
+                    } label: {
                         Label(isScanning ? "Scanning…" : "Rescan", systemImage: "arrow.clockwise")
                     }
                     .disabled(isScanning)
@@ -321,8 +321,9 @@ private struct DeveloperStorageMetric: View {
 private struct DeveloperStorageCategorySection: View {
     let category: DeveloperStorageCategory
     let items: [DeveloperStorageItem]
-    @ObservedObject var store: ScanReviewStore
-    let onResetSimulators: ([DeveloperStorageItem]) -> Void
+    let store: ScanReviewStore
+    @Binding var pendingSimulatorResetItems: [DeveloperStorageItem]
+    @Binding var showingSimulatorResetConfirmation: Bool
 
     private var resettableSimulators: [DeveloperStorageItem] {
         guard category == .simulatorDevices else { return [] }
@@ -337,7 +338,8 @@ private struct DeveloperStorageCategorySection: View {
                 Spacer()
                 if resettableSimulators.count > 1 {
                     Button {
-                        onResetSimulators(resettableSimulators)
+                        pendingSimulatorResetItems = resettableSimulators
+                        showingSimulatorResetConfirmation = !resettableSimulators.isEmpty
                     } label: {
                         Label("Reset All Shutdown…", systemImage: "arrow.counterclockwise")
                     }
@@ -355,7 +357,8 @@ private struct DeveloperStorageCategorySection: View {
                     DeveloperStorageItemRow(
                         item: item,
                         store: store,
-                        onResetSimulators: onResetSimulators
+                        pendingSimulatorResetItems: $pendingSimulatorResetItems,
+                        showingSimulatorResetConfirmation: $showingSimulatorResetConfirmation
                     )
                     if item.id != items.last?.id {
                         Divider().padding(.leading, 46)
@@ -369,8 +372,9 @@ private struct DeveloperStorageCategorySection: View {
 
 private struct DeveloperStorageItemRow: View {
     let item: DeveloperStorageItem
-    @ObservedObject var store: ScanReviewStore
-    let onResetSimulators: ([DeveloperStorageItem]) -> Void
+    @Bindable var store: ScanReviewStore
+    @Binding var pendingSimulatorResetItems: [DeveloperStorageItem]
+    @Binding var showingSimulatorResetConfirmation: Bool
 
     private var isSelected: Bool {
         store.selectedDeveloperStorageItemIDs.contains(item.id)
@@ -387,10 +391,7 @@ private struct DeveloperStorageItemRow: View {
     var body: some View {
         HStack(spacing: 12) {
             if isSelectable {
-                Toggle("Select \(item.name)", isOn: Binding(
-                    get: { isSelected },
-                    set: { newValue in store.setDeveloperStorageItemSelection(item, isSelected: newValue) }
-                ))
+                Toggle("Select \(item.name)", isOn: $store[developerStorageSelected: item.id])
                 .labelsHidden()
                 .toggleStyle(.checkbox)
                 .controlSize(.regular)
@@ -449,7 +450,8 @@ private struct DeveloperStorageItemRow: View {
 
             if item.canResetSimulator {
                 Button {
-                    onResetSimulators([item])
+                    pendingSimulatorResetItems = [item]
+                    showingSimulatorResetConfirmation = true
                 } label: {
                     Label("Reset", systemImage: "arrow.counterclockwise")
                 }
@@ -511,7 +513,7 @@ private struct DeveloperStorageCleanupBar: View {
     let isXcodeRunning: Bool
     let itemsWaitingForXcode: Int
     let deletionMode: DeletionMode
-    let clean: () -> Void
+    @Binding var showingCleanupConfirmation: Bool
 
     var body: some View {
         HStack(spacing: 12) {
@@ -526,7 +528,9 @@ private struct DeveloperStorageCleanupBar: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Button(action: clean) {
+            Button {
+                showingCleanupConfirmation = true
+            } label: {
                 Label(isCleaning ? "Cleaning…" : "Review & Clean", systemImage: "arrow.right.circle.fill")
             }
             .buttonStyle(.borderedProminent)
@@ -615,7 +619,7 @@ private struct DeveloperStorageSnapshotReleasePanel: View {
     let isReleasing: Bool
     let result: LocalSnapshotReleaseResult?
     let errorMessage: String?
-    let release: () -> Void
+    @Binding var showingSnapshotReleaseConfirmation: Bool
 
     var body: some View {
         HStack(spacing: 12) {
@@ -630,7 +634,9 @@ private struct DeveloperStorageSnapshotReleasePanel: View {
             }
             Spacer()
             if let releasableBytes, result == nil {
-                Button(action: release) {
+                Button {
+                    showingSnapshotReleaseConfirmation = true
+                } label: {
                     Label(isReleasing ? "Releasing…" : "Release \(ByteCountFormatter.cleanerString(from: releasableBytes))…",
                           systemImage: "arrow.uturn.backward.circle")
                 }
@@ -663,9 +669,9 @@ private struct DeveloperStorageCleanupResultBanner: View {
     let result: DeveloperStorageCleanupResult
 
     var body: some View {
-        let removed = result.items.filter { $0.status == .removed }.count
-        let skipped = result.items.filter { $0.status == .skipped }.count
-        let failed = result.items.filter { $0.status == .failed }.count
+        let removed = result.items.count { $0.status == .removed }
+        let skipped = result.items.count { $0.status == .skipped }
+        let failed = result.items.count { $0.status == .failed }
         let hasWarnings = skipped > 0 || failed > 0
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
@@ -741,14 +747,14 @@ private struct DeveloperStorageCleanupResultBanner: View {
 
 private struct DeveloperStorageErrorBanner: View {
     let message: String
-    let retry: () -> Void
+    let store: ScanReviewStore
 
     var body: some View {
         HStack(spacing: 12) {
             Label(message, systemImage: "exclamationmark.triangle")
                 .foregroundStyle(Color.cleanerDanger)
             Spacer()
-            Button("Try Again", action: retry)
+            Button("Try Again") { store.refreshDeveloperStorage() }
         }
         .padding(12)
         .cleanerSubtleSurface()

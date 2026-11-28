@@ -65,9 +65,9 @@ final class SystemCareStore {
         Task {
             defer { isRefreshingQuickStatus = false }
             do {
-                let core = try await analyzer.protection()
-                let xprotect = await analyzer.xprotectCheck()
-                checks = core + [xprotect]
+                async let core = analyzer.protection()
+                async let xprotect = analyzer.xprotectCheck()
+                checks = try await core + [await xprotect]
             } catch is CancellationError {
             } catch {
                 message = error.localizedDescription

@@ -32,11 +32,16 @@ final class SystemCareAdminClient {
             }
         }
     }
+    private typealias HelperSend<Value: Sendable> = (
+        any SystemCareHelperProtocol,
+        @escaping @Sendable (Result<Value, Error>) -> Void
+    ) -> Void
+
     /// XPC calls these handlers on its own queue. Closures written inside a
     /// `@MainActor` type inherit main-actor isolation, and the runtime then
     /// traps (`_dispatch_assert_queue_fail`) when XPC invokes them. They are
     /// `@Sendable` so they stay nonisolated.
-    private func request<Value: Sendable>(send: (any SystemCareHelperProtocol, @escaping @Sendable (Result<Value, Error>) -> Void) -> Void) async throws -> Value {
+    private func request<Value: Sendable>(send: HelperSend<Value>) async throws -> Value {
         guard status == .enabled else { throw AdminError.message("Enable Administrator Access and approve LittleTidy in Login Items & Extensions.") }
         let connection = NSXPCConnection(machServiceName: SystemCareHelperIdentity.service, options: .privileged)
         connection.setCodeSigningRequirement(SystemCareHelperIdentity.helperRequirement)
@@ -79,7 +84,7 @@ private final class ReplyGate<Value: Sendable>: @unchecked Sendable {
         lock.lock()
         guard result == nil else { lock.unlock(); return }
         result = value
-        let pending = continuation; continuation = nil
+        let pending = continuation.take()
         lock.unlock()
         pending?.resume(with: value)
     }

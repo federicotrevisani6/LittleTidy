@@ -13,12 +13,7 @@ struct SmartCareCardView: View {
     /// Bytes of this card's safe items that are removed for good.
     var permanentBytes: Int64 = 0
     let isBusy: Bool
-    let review: () -> Void
-    let clean: () -> Void
-    let allowAccess: () -> Void
-    var chooseFolder: () -> Void = {}
-    var openTrash: () -> Void = {}
-    var emptyTrash: () -> Void = {}
+    let store: ScanReviewStore
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -44,12 +39,7 @@ struct SmartCareCardView: View {
                 card: card,
                 permanentBytes: permanentBytes,
                 isBusy: isBusy,
-                review: review,
-                clean: clean,
-                allowAccess: allowAccess,
-                chooseFolder: chooseFolder,
-                openTrash: openTrash,
-                emptyTrash: emptyTrash
+                store: store
             )
         }
         .padding(16)
@@ -221,34 +211,34 @@ private struct SmartCareCardButtons: View {
     let card: SmartCareCard
     let permanentBytes: Int64
     let isBusy: Bool
-    let review: () -> Void
-    let clean: () -> Void
-    let allowAccess: () -> Void
-    let chooseFolder: () -> Void
-    let openTrash: () -> Void
-    let emptyTrash: () -> Void
+    let store: ScanReviewStore
+    @Environment(\.smartCareEmptyTrashAction) private var emptyTrash
 
     var body: some View {
         HStack {
             Spacer()
             if card.cardID == .trash, case .ready = card.state {
-                Button("Open Trash", action: openTrash)
-                Button(role: .destructive, action: emptyTrash) {
+                Button("Open Trash") { store.openTrash() }
+                Button(role: .destructive) {
+                    emptyTrash()
+                } label: {
                     Label("Empty Trash…", systemImage: "trash").foregroundStyle(Color.cleanerDangerText)
                 }
                 .disabled(isBusy || card.itemCount == 0)
             } else {
                 switch card.state {
                 case .needsAccess:
-                    Button("Allow Access…", action: allowAccess)
+                    Button("Allow Access…") { store.showPermissionGuide = true }
                 case .needsFolder:
-                    Button("Choose Folder…", action: chooseFolder)
+                    Button("Choose Folder…") { store.chooseFolders() }
                 case .scanning, .failed, .blocked, .empty:
                     EmptyView()
                 case .ready:
-                    Button("Review", action: review)
+                    Button("Review") { store.reviewSmartCare(card) }
                     if card.canClean {
-                        Button(action: clean) {
+                        Button {
+                            store.prepareSmartCareClean(card)
+                        } label: {
                             HStack(spacing: 4) {
                                 if permanentBytes > 0 {
                                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.cleanerDangerText)

@@ -2,7 +2,7 @@ import LittleTidyCore
 import SwiftUI
 
 struct CleanupPlanView: View {
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
     @State private var showingCleanupConfirmation = false
 
     var body: some View {
@@ -13,12 +13,7 @@ struct CleanupPlanView: View {
                 CleanupPlanSummaryPanel(
                     store: store,
                     validation: validation,
-                    moveToTrash: {
-                        if store.validateCleanupPlan() != nil {
-                            store.manualReviewConfirmed = !store.selectedNeedsManualReview
-                            showingCleanupConfirmation = true
-                        }
-                    }
+                    showingCleanupConfirmation: $showingCleanupConfirmation
                 )
                 .sheet(isPresented: $showingCleanupConfirmation) {
                     CleanupConfirmationSheet(
@@ -86,7 +81,7 @@ struct CleanupPlanView: View {
 }
 
 private struct CleanupConfirmationSheet: View {
-    @ObservedObject var store: ScanReviewStore
+    @Bindable var store: ScanReviewStore
     let message: String
     @Environment(\.dismiss) private var dismiss
 
@@ -148,7 +143,7 @@ private struct CleanupConfirmationSheet: View {
 }
 
 private struct CleanupBreakdownPanel: View {
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -191,9 +186,9 @@ private struct CleanupBreakdownPanel: View {
 }
 
 private struct CleanupPlanSummaryPanel: View {
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
     let validation: CleanupPlanValidation
-    let moveToTrash: () -> Void
+    @Binding var showingCleanupConfirmation: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -214,7 +209,12 @@ private struct CleanupPlanSummaryPanel: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button(action: moveToTrash) {
+                Button {
+                    if store.validateCleanupPlan() != nil {
+                        store.manualReviewConfirmed = !store.selectedNeedsManualReview
+                        showingCleanupConfirmation = true
+                    }
+                } label: {
                     Label(
                         store.isCleaning ? "Cleaning" : (store.deletionMode.isPermanent ? "Permanently Delete Selected" : "Move Selected to Trash"),
                         systemImage: store.deletionMode.isPermanent ? "flame.fill" : "trash"
@@ -289,7 +289,7 @@ private struct CleanupPlanSummaryPanel: View {
 
 private struct CleanupCategoryGroupsView: View {
     let items: [ReviewItem]
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -305,47 +305,31 @@ private struct CleanupCategoryGroupsView: View {
                     PlanCategoryButton(
                         title: "Caches",
                         systemImage: "shippingbox",
-                        action: { store.selectedSection = .caches }
+                        targetSection: .caches,
+                        store: store
                     )
                     PlanCategoryButton(
                         title: "Duplicates",
                         systemImage: "doc.on.doc",
-                        action: { store.selectedSection = .duplicates }
+                        targetSection: .duplicates,
+                        store: store
                     )
                     PlanCategoryButton(
                         title: "Large Files",
                         systemImage: "internaldrive",
-                        action: { store.selectedSection = .largeFiles }
+                        targetSection: .largeFiles,
+                        store: store
                     )
                     PlanCategoryButton(
                         title: "Applications",
                         systemImage: "app.badge",
-                        action: { store.selectedSection = .unusedApps }
+                        targetSection: .unusedApps,
+                        store: store
                     )
                 }
             } else {
                 ForEach(categoryGroups, id: \.category) { group in
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(group.title)
-                                .font(.headline)
-                            Spacer()
-                            Text("\(group.items.count) · \(ByteCountFormatter.cleanerString(from: store.selectedBytes(for: group.category)))")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        VStack(spacing: 0) {
-                            let groupItems = store.sortedItems(group.items)
-                            ForEach(groupItems) { item in
-                                PlanItemRow(item: item, store: store)
-                                if item.id != groupItems.last?.id {
-                                    Divider()
-                                }
-                            }
-                        }
-                        .cleanerSurface()
-                    }
+                    CleanupCategoryGroupSection(group: group, store: store)
                 }
             }
         }
@@ -362,13 +346,45 @@ private struct CleanupCategoryGroupsView: View {
     }
 }
 
+private struct CleanupCategoryGroupSection: View {
+    let group: CleanupCategoryGroup
+    let store: ScanReviewStore
+
+    var body: some View {
+        let groupItems = store.sortedItems(group.items)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(group.title)
+                    .font(.headline)
+                Spacer()
+                Text("\(group.items.count) · \(ByteCountFormatter.cleanerString(from: store.selectedBytes(for: group.category)))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            VStack(spacing: 0) {
+                ForEach(groupItems) { item in
+                    PlanItemRow(item: item, store: store)
+                    if item.id != groupItems.last?.id {
+                        Divider()
+                    }
+                }
+            }
+            .cleanerSurface()
+        }
+    }
+}
+
 private struct PlanCategoryButton: View {
     let title: String
     let systemImage: String
-    let action: () -> Void
+    let targetSection: SidebarSection
+    let store: ScanReviewStore
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            store.selectedSection = targetSection
+        } label: {
             HStack(spacing: 10) {
                 Image(systemName: systemImage)
                     .foregroundStyle(Color.accentColor)
@@ -392,7 +408,7 @@ private struct PlanCategoryButton: View {
 /// only shows what will be removed plus a single "Remove" affordance.
 private struct PlanItemRow: View {
     let item: ReviewItem
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
 
     var body: some View {
         HStack(spacing: 14) {
@@ -475,7 +491,7 @@ private struct CleanupCategoryGroup {
 }
 
 private struct CleanupHistoryView: View {
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
 
     private var totalFreed: Int64 {
         store.cleanupHistory.reduce(Int64(0)) { $0 + $1.bytesFreed }
@@ -548,11 +564,11 @@ private struct CleanupHistoryView: View {
 }
 
 private struct CleanupReportView: View {
-    @ObservedObject var store: ScanReviewStore
+    @Bindable var store: ScanReviewStore
     let items: [CleanupReportItem]
 
     private var failedCount: Int {
-        items.filter { $0.status == .failed }.count
+        items.count { $0.status == .failed }
     }
 
     var body: some View {
@@ -612,7 +628,7 @@ private struct CleanupReportView: View {
 
 private struct CleanupReportRow: View {
     let item: CleanupReportItem
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {

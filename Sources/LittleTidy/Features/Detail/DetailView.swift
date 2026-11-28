@@ -2,17 +2,13 @@ import LittleTidyCore
 import SwiftUI
 
 struct DetailView: View {
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
     let systemCare: SystemCareStore
 
     var body: some View {
         VStack(spacing: 0) {
             if let message = store.bulkSelectionUndoMessage {
-                BulkSelectionUndoBanner(message: message) {
-                    store.undoBulkSelection()
-                } viewPlan: {
-                    store.selectedSection = .cleanupPlan
-                }
+                BulkSelectionUndoBanner(message: message, store: store)
                 .padding(.horizontal, 16)
                 .padding(.top, 10)
             }
@@ -69,8 +65,7 @@ struct DetailView: View {
 
 private struct BulkSelectionUndoBanner: View {
     let message: String
-    let undo: () -> Void
-    let viewPlan: () -> Void
+    let store: ScanReviewStore
 
     var body: some View {
         HStack(spacing: 12) {
@@ -78,9 +73,9 @@ private struct BulkSelectionUndoBanner: View {
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(Color.cleanerSuccess)
             Spacer()
-            Button("Undo", action: undo)
+            Button("Undo") { store.undoBulkSelection() }
                 .controlSize(.small)
-            Button("View Cleanup Plan", action: viewPlan)
+            Button("View Cleanup Plan") { store.selectedSection = .cleanupPlan }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
         }

@@ -22,8 +22,20 @@ final class HomebrewPackagesStore {
     var isUninstallingFormula: String?
     var errorMessage: String?
     var statusMessage: String?
+    var pendingUninstall: HomebrewFormulaInfo?
+    var isShowingUninstallConfirmation = false
 
     @ObservationIgnored private let inspector = HomebrewPackageInspector()
+
+    func requestUninstall(_ formula: HomebrewFormulaInfo) {
+        pendingUninstall = formula
+        isShowingUninstallConfirmation = true
+    }
+
+    func clearPendingUninstall() {
+        pendingUninstall = nil
+        isShowingUninstallConfirmation = false
+    }
 
     var filteredFamilies: [HomebrewVersionedFamily] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -83,8 +95,7 @@ final class HomebrewPackagesStore {
 struct HomebrewPackagesSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var model = HomebrewPackagesStore()
-    @State private var pendingUninstall: HomebrewFormulaInfo?
-    let onDidMutate: () -> Void
+    let store: ScanReviewStore
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -163,26 +174,7 @@ struct HomebrewPackagesSheet: View {
                                 )
                             } else {
                                 ForEach(model.filteredFamilies, id: \.rowID) { family in
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        HStack {
-                                            Text("\(family.family) (\(family.formulae.count) installed)")
-                                                .font(.headline)
-                                            Spacer()
-                                            Text(ByteCountFormatter.cleanerString(from: family.totalBytes))
-                                                .font(.callout.bold().monospacedDigit())
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        ForEach(family.formulae, id: \.rowID) { formula in
-                                            HomebrewFormulaRow(
-                                                formula: formula,
-                                                isUninstalling: model.isUninstallingFormula == formula.name,
-                                                isBusy: model.isUninstallingFormula != nil,
-                                                pendingUninstall: $pendingUninstall
-                                            )
-                                        }
-                                    }
-                                    .padding(12)
-                                    .cleanerSurface()
+                                    HomebrewVersionedFamilyCard(family: family, model: model)
                                 }
                             }
                         } else if model.filteredFormulae.isEmpty {
@@ -195,9 +187,7 @@ struct HomebrewPackagesSheet: View {
                             ForEach(model.filteredFormulae, id: \.rowID) { formula in
                                 HomebrewFormulaRow(
                                     formula: formula,
-                                    isUninstalling: model.isUninstallingFormula == formula.name,
-                                    isBusy: model.isUninstallingFormula != nil,
-                                    pendingUninstall: $pendingUninstall
+                                    model: model
                                 )
                                 .padding(12)
                                 .cleanerSurface()
@@ -211,35 +201,59 @@ struct HomebrewPackagesSheet: View {
         .frame(width: 820, height: 600)
         .task { await model.load() }
         .confirmationDialog(
-            "Uninstall \(pendingUninstall?.name ?? "formula") via Homebrew?",
-            isPresented: Binding(
-                get: { pendingUninstall != nil },
-                set: { if !$0 { pendingUninstall = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
+            "Uninstall \(model.pendingUninstall?.name ?? "formula") via Homebrew?",
+            isPresented: $model.isShowingUninstallConfirmation,
+            titleVisibility: .visible,
+            presenting: model.pendingUninstall
+        ) { target in
             Button("Run brew uninstall", role: .destructive) {
-                guard let target = pendingUninstall else { return }
-                pendingUninstall = nil
+                model.clearPendingUninstall()
                 Task {
                     let changed = await model.uninstall(target)
-                    if changed { onDidMutate() }
+                    if changed { store.refreshDeveloperStorage() }
                 }
             }
-            Button("Cancel", role: .cancel) { pendingUninstall = nil }
-        } message: {
-            if let target = pendingUninstall {
-                Text("Runs `brew uninstall \(target.name)` (never uses --force). Frees roughly \(ByteCountFormatter.cleanerString(from: target.bytes)). You can reinstall it anytime with Homebrew.")
+            Button("Cancel", role: .cancel) { model.clearPendingUninstall() }
+        } message: { target in
+            Text("Runs `brew uninstall \(target.name)` (never uses --force). Frees roughly \(ByteCountFormatter.cleanerString(from: target.bytes)). You can reinstall it anytime with Homebrew.")
+        }
+    }
+}
+
+private struct HomebrewVersionedFamilyCard: View {
+    let family: HomebrewVersionedFamily
+    let model: HomebrewPackagesStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("\(family.family) (\(family.formulae.count) installed)")
+                    .font(.headline)
+                Spacer()
+                Text(ByteCountFormatter.cleanerString(from: family.totalBytes))
+                    .font(.callout.bold().monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(family.formulae, id: \.rowID) { formula in
+                HomebrewFormulaRow(formula: formula, model: model)
             }
         }
+        .padding(12)
+        .cleanerSurface()
     }
 }
 
 private struct HomebrewFormulaRow: View {
     let formula: HomebrewFormulaInfo
-    let isUninstalling: Bool
-    let isBusy: Bool
-    @Binding var pendingUninstall: HomebrewFormulaInfo?
+    let model: HomebrewPackagesStore
+
+    private var isUninstalling: Bool {
+        model.isUninstallingFormula == formula.name
+    }
+
+    private var isBusy: Bool {
+        model.isUninstallingFormula != nil
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -284,7 +298,7 @@ private struct HomebrewFormulaRow: View {
                 .font(.callout.bold().monospacedDigit())
 
             Button(isUninstalling ? "Removing…" : "Uninstall…") {
-                pendingUninstall = formula
+                model.requestUninstall(formula)
             }
             .controlSize(.small)
             .disabled(!formula.canSafelyUninstall || isBusy)

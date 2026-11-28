@@ -21,19 +21,19 @@ final class PhysicalCleaningController {
     private(set) var lastEndReason: PhysicalCleaningEndReason?
     private(set) var lastError: PhysicalCleaningStartError?
 
-    private let permissionChecker: SystemInputPermissionChecking
-    private let lockFactory: @MainActor (PhysicalCleaningLockMode) -> PhysicalCleaningInputLocking
-    private let overlayPresenter: PhysicalCleaningOverlayPresenting
-    private let sleepGuard: PhysicalCleaningSleepGuarding
-    private let nowProvider: @Sendable () -> TimeInterval
+    @ObservationIgnored private let permissionChecker: SystemInputPermissionChecking
+    @ObservationIgnored private let lockFactory: @MainActor (PhysicalCleaningLockMode) -> PhysicalCleaningInputLocking
+    @ObservationIgnored private let overlayPresenter: PhysicalCleaningOverlayPresenting
+    @ObservationIgnored private let sleepGuard: PhysicalCleaningSleepGuarding
+    @ObservationIgnored private let nowProvider: @Sendable () -> TimeInterval
 
-    private var activeLock: PhysicalCleaningInputLocking?
-    private var overlayState: PhysicalCleaningOverlayState?
-    private var startedAtUptime: TimeInterval = 0
-    private var countdownTask: Task<Void, Never>?
-    private var dimTask: Task<Void, Never>?
-    private var workspaceObservers: [NSObjectProtocol] = []
-    private var appObservers: [NSObjectProtocol] = []
+    @ObservationIgnored private var activeLock: PhysicalCleaningInputLocking?
+    @ObservationIgnored private var overlayState: PhysicalCleaningOverlayState?
+    @ObservationIgnored private var startedAtUptime: TimeInterval = 0
+    @ObservationIgnored private var countdownTask: Task<Void, Never>?
+    @ObservationIgnored private var dimTask: Task<Void, Never>?
+    @ObservationIgnored private var workspaceObservers: [NSObjectProtocol] = []
+    @ObservationIgnored private var appObservers: [NSObjectProtocol] = []
 
     init(
         permissionChecker: SystemInputPermissionChecking = SystemInputPermissionChecker(),

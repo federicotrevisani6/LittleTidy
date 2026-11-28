@@ -4,28 +4,19 @@ import SwiftUI
 
 struct AppLeftoverPromptView: View {
     let event: AppUninstallEvent
-    let onConfirmClean: ([RelatedAppData]) -> Void
+    let store: ScanReviewStore
 
     @Environment(\.dismiss) private var dismiss
-    @State private var selectedURLs: Set<URL>
-
-    init(
-        event: AppUninstallEvent,
-        onConfirmClean: @escaping ([RelatedAppData]) -> Void
-    ) {
-        self.event = event
-        self.onConfirmClean = onConfirmClean
-        _selectedURLs = State(initialValue: Set(event.leftovers.map(\.url)))
-    }
+    @State private var deselectedURLs: Set<URL> = []
 
     private var selectedBytes: Int64 {
         event.leftovers
-            .filter { selectedURLs.contains($0.url) }
+            .filter { !deselectedURLs.contains($0.url) }
             .reduce(0) { $0 + $1.sizeBytes }
     }
 
     private var selectedLeftovers: [RelatedAppData] {
-        event.leftovers.filter { selectedURLs.contains($0.url) }
+        event.leftovers.filter { !deselectedURLs.contains($0.url) }
     }
 
     var body: some View {
@@ -65,7 +56,7 @@ struct AppLeftoverPromptView: View {
                     ForEach(event.leftovers, id: \.rowID) { leftover in
                         LeftoverItemRow(
                             leftover: leftover,
-                            selectedURLs: $selectedURLs,
+                            deselectedURLs: $deselectedURLs,
                             showDivider: leftover != event.leftovers.last
                         )
                     }
@@ -83,7 +74,7 @@ struct AppLeftoverPromptView: View {
                 Spacer()
 
                 Button {
-                    onConfirmClean(selectedLeftovers)
+                    store.executeLeftoverCleanup(for: event, selectedLeftovers: selectedLeftovers)
                     dismiss()
                 } label: {
                     Label("Move \(ByteCountFormatter.cleanerString(from: selectedBytes)) to Trash", systemImage: "trash")
@@ -95,17 +86,20 @@ struct AppLeftoverPromptView: View {
         }
         .padding(22)
         .frame(minWidth: 540, maxWidth: 620)
+        .onChange(of: event.id) { _, _ in
+            deselectedURLs = []
+        }
     }
 }
 
 private extension Set {
-    subscript(containsMember member: Element) -> Bool {
-        get { contains(member) }
+    subscript(excludesMember member: Element) -> Bool {
+        get { !contains(member) }
         set {
             if newValue {
-                insert(member)
-            } else {
                 remove(member)
+            } else {
+                insert(member)
             }
         }
     }
@@ -113,13 +107,13 @@ private extension Set {
 
 private struct LeftoverItemRow: View {
     let leftover: RelatedAppData
-    @Binding var selectedURLs: Set<URL>
+    @Binding var deselectedURLs: Set<URL>
     let showDivider: Bool
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Toggle("", isOn: $selectedURLs[containsMember: leftover.url])
+                Toggle("", isOn: $deselectedURLs[excludesMember: leftover.url])
                     .labelsHidden()
                     .toggleStyle(.checkbox)
                     .controlSize(.regular)

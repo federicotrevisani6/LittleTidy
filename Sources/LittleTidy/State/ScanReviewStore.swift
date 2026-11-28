@@ -2,138 +2,144 @@ import Foundation
 import LittleTidyCore
 import AppKit
 import Combine
+import Observation
 
 @MainActor
-final class ScanReviewStore: ObservableObject {
-    @Published var selectedSection: SidebarSection = .smartCare
-    @Published var isScanning = false
-    @Published var hasCompletedScan = false
-    @Published var scanDidFail = false
-    @Published var progress: Double = 0
-    @Published var scanPhase = "Ready"
-    @Published var currentScanLocation: String?
-    @Published var currentRootIndex = 0
-    @Published var rootCount = 0
-    @Published var scannedFiles = 0
-    @Published var scannedBytes: Int64 = 0
-    @Published var skippedItems = 0
-    @Published var permissionErrors = 0
-    @Published var fullDiskAccessSnapshot: FullDiskAccessSnapshot = .noneConfirmed()
-    @Published var isFullDiskAccessGranted = false
-    @Published var scanIssues: [ScanIssue] = []
-    @Published var statusMessage = "Ready"
-    @Published var permissionReadinessItems: [PermissionReadinessItem] = []
-    @Published var scanRoots: [URL] {
+@Observable
+final class ScanReviewStore {
+    var selectedSection: SidebarSection = .smartCare
+    var isScanning = false
+    var hasCompletedScan = false
+    var scanDidFail = false
+    var progress: Double = 0
+    var scanPhase = "Ready"
+    var currentScanLocation: String?
+    var currentRootIndex = 0
+    var rootCount = 0
+    var scannedFiles = 0
+    var scannedBytes: Int64 = 0
+    var skippedItems = 0
+    var permissionErrors = 0
+    var fullDiskAccessSnapshot: FullDiskAccessSnapshot = .noneConfirmed()
+    var isFullDiskAccessGranted = false
+    var scanIssues: [ScanIssue] = []
+    var statusMessage = "Ready"
+    var permissionReadinessItems: [PermissionReadinessItem] = []
+    var scanRoots: [URL] {
+        didSet {
+            scanRootsRevision += 1
+            refreshPermissionReadiness()
+        }
+    }
+    var scanRootsRevision = 0
+    var appRoots: [URL] {
         didSet { refreshPermissionReadiness() }
     }
-    @Published var appRoots: [URL] {
-        didSet { refreshPermissionReadiness() }
-    }
-    @Published var includeHiddenFiles = false {
+    var includeHiddenFiles = false {
         didSet { persistScanPreferences() }
     }
-    @Published var includeSystemFolders = false {
+    var includeSystemFolders = false {
         didSet {
             persistScanPreferences()
             refreshPermissionReadiness()
         }
     }
-    @Published var includeCaches = true {
+    var includeCaches = true {
         didSet { persistScanPreferences() }
     }
-    @Published var includeRelatedAppData = false {
+    var includeRelatedAppData = false {
         didSet {
             persistScanPreferences()
             cleanupResultMessage = nil
             cleanupReportItems = []
         }
     }
-    @Published var enableTrashWatcher = true {
+    var enableTrashWatcher = true {
         didSet {
             persistScanPreferences()
             updateTrashWatcherState()
         }
     }
-    @Published var pendingUninstallEvent: AppUninstallEvent?
-    @Published var minimumDuplicateSize: Int64 = 1_000_000 {
+    var pendingUninstallEvent: AppUninstallEvent?
+    var minimumDuplicateSize: Int64 = 1_000_000 {
         didSet { persistScanPreferences() }
     }
-    @Published var largeFileThreshold: Int64 = 500_000_000 {
+    var largeFileThreshold: Int64 = 500_000_000 {
         didSet { persistScanPreferences() }
     }
-    @Published var duplicateKeepStrategy: DuplicateKeepStrategy = .smart
-    @Published var allowPermanentDeletion: Bool = false {
+    var duplicateKeepStrategy: DuplicateKeepStrategy = .smart
+    var allowPermanentDeletion: Bool = false {
         didSet { persistScanPreferences() }
     }
-    @Published var deletionMode: DeletionMode = .moveToTrash {
+    var deletionMode: DeletionMode = .moveToTrash {
         didSet { persistScanPreferences() }
     }
-    @Published var items: [ReviewItem]
-    @Published var folderUsage: [FolderUsage] = []
-    @Published var cleanupErrorMessage: String?
-    @Published var cleanupResultMessage: String?
-    @Published var cleanupReportItems: [CleanupReportItem] = []
-    @Published var cleanupHistory: [CleanupHistoryEntry] = []
-    @Published var isCleaning = false
-    @Published var reviewSortOption: ReviewSortOption = .largestFirst
-    @Published var reviewSearchText = ""
-    @Published var reviewFilterScope: ReviewFilterScope = .all
-    @Published var selectedInspectorItemID: ReviewItem.ID?
-    @Published var cleanupReportFilter: CleanupReportFilter = .all
-    @Published var manualReviewConfirmed = false
-    @Published var bulkSelectionUndoMessage: String?
-    @Published var developerStorageInventory: DeveloperStorageInventory = .empty
-    @Published var isScanningDeveloperStorage = false
-    @Published var developerStorageErrorMessage: String?
-    @Published var selectedDeveloperStorageItemIDs: Set<String> = []
-    @Published var isCleaningDeveloperStorage = false
-    @Published var developerCleanupResult: DeveloperStorageCleanupResult?
-    @Published private(set) var isXcodeRunning = false
-    @Published private(set) var isReleasingSnapshotSpace = false
-    @Published var snapshotReleaseResult: LocalSnapshotReleaseResult?
-    @Published var snapshotReleaseErrorMessage: String?
+    var items: [ReviewItem]
+    var folderUsage: [FolderUsage] = []
+    var cleanupErrorMessage: String?
+    var cleanupResultMessage: String?
+    var cleanupReportItems: [CleanupReportItem] = []
+    var cleanupHistory: [CleanupHistoryEntry] = []
+    var isCleaning = false
+    var reviewSortOption: ReviewSortOption = .largestFirst
+    var reviewSearchText = ""
+    var reviewFilterScope: ReviewFilterScope = .all
+    var selectedInspectorItemID: ReviewItem.ID?
+    var cleanupReportFilter: CleanupReportFilter = .all
+    var manualReviewConfirmed = false
+    var bulkSelectionUndoMessage: String?
+    var developerStorageInventory: DeveloperStorageInventory = .empty
+    var isScanningDeveloperStorage = false
+    var developerStorageErrorMessage: String?
+    var selectedDeveloperStorageItemIDs: Set<String> = []
+    var isCleaningDeveloperStorage = false
+    var developerCleanupResult: DeveloperStorageCleanupResult?
+    private(set) var isXcodeRunning = false
+    private(set) var isReleasingSnapshotSpace = false
+    var snapshotReleaseResult: LocalSnapshotReleaseResult?
+    var snapshotReleaseErrorMessage: String?
     // Smart Care: the Trash card.
-    @Published var trashPreview: TrashEmptyPreview?
-    @Published var trashNeedsAccess = false
-    @Published var isEmptyingTrash = false
-    @Published var trashEmptyResult: TrashEmptyResult?
+    var trashPreview: TrashEmptyPreview?
+    var trashNeedsAccess = false
+    var isEmptyingTrash = false
+    var trashEmptyResult: TrashEmptyResult?
     /// Where LittleTidy's last cleanup put items in the Trash: the user's undo.
-    @Published var lastCleanupTrashPaths: Set<String> = []
+    var lastCleanupTrashPaths: Set<String> = []
     // Smart Care: "Clean all safe".
-    @Published var cleanAllPlan: SmartCareCleanPlan?
-    @Published var cleanAllResult: DeveloperStorageCleanupResult?
-    @Published var cleanAllSummary: CleanupSummary?
-    @Published var restoreResult: TrashRestoreResult?
-    @Published var isRestoring = false
+    var cleanAllPlan: SmartCareCleanPlan?
+    var cleanAllResult: DeveloperStorageCleanupResult?
+    var cleanAllSummary: CleanupSummary?
+    var restoreResult: TrashRestoreResult?
+    var isRestoring = false
     // Smart Care: installers, iOS backups and Mail attachments.
-    @Published var everydayResults: [EverydaySpaceKind: EverydayScanResult] = [:]
-    @Published var isScanningEveryday = false
-    @Published var everydayReviewKind: EverydaySpaceKind?
-    @Published var everydaySelection: Set<String> = []
+    var everydayResults: [EverydaySpaceKind: EverydayScanResult] = [:]
+    var isScanningEveryday = false
+    var everydayReviewKind: EverydaySpaceKind?
+    var everydaySelection: Set<String> = []
     // Smart Care: login and background items (launchd).
-    @Published var startupItems: [StartupItem] = []
-    @Published var startupAccessIssues: [String] = []
-    @Published var isScanningStartupItems = false
-    @Published var showStartupItems = false
-    @Published var startupMessage: String?
-    @Published var changingStartupItemID: String?
+    var startupItems: [StartupItem] = []
+    var startupAccessIssues: [String] = []
+    var isScanningStartupItems = false
+    var showStartupItems = false
+    var startupMessage: String?
+    var changingStartupItemID: String?
     // Permissions guide.
-    @Published var showPermissionGuide = false
+    var showPermissionGuide = false
 
-    private var scanTask: Task<Void, Never>?
-    private var analysisTask: Task<CleanupAnalysisResult, Error>?
-    private var developerStorageTask: Task<Void, Never>?
+    @ObservationIgnored private var scanTask: Task<Void, Never>?
+    @ObservationIgnored private var analysisTask: Task<CleanupAnalysisResult, Error>?
+    @ObservationIgnored private var developerStorageTask: Task<Void, Never>?
     /// Lets a cancelled developer scan know a newer one has taken over, so it
     /// does not mark the scan as finished while the new one is still running.
-    private var developerScanGeneration = 0
-    private var previousSelectionSnapshot: [SelectionSnapshot]?
-    private let trashPlanBuilder: TrashPlanBuilder
-    private let trashExecutor: TrashExecutor
-    private let folderBookmarkStore: FolderBookmarkStore
-    private let scanPreferencesStore: ScanPreferencesStore
-    private let cleanupHistoryStore: CleanupHistoryStore
-    private let trashWatcher: AppTrashWatcher
-    private var preferencesSubscription: AnyCancellable?
+    @ObservationIgnored private var developerScanGeneration = 0
+    @ObservationIgnored private var previousSelectionSnapshot: [SelectionSnapshot]?
+    @ObservationIgnored private let trashPlanBuilder: TrashPlanBuilder
+    @ObservationIgnored private let trashExecutor: TrashExecutor
+    @ObservationIgnored private let folderBookmarkStore: FolderBookmarkStore
+    @ObservationIgnored private let scanPreferencesStore: ScanPreferencesStore
+    @ObservationIgnored private let cleanupHistoryStore: CleanupHistoryStore
+    @ObservationIgnored private let trashWatcher: AppTrashWatcher
+    @ObservationIgnored private var preferencesSubscription: AnyCancellable?
 
     init(
         items: [ReviewItem] = [],
@@ -253,7 +259,7 @@ final class ScanReviewStore: ObservableObject {
 
     /// Selected items a running Xcode would block outright.
     var selectedDeveloperStorageItemsWaitingForXcode: Int {
-        selectedDeveloperStorageItems.filter { $0.xcodeActivityRule == .requiresXcodeQuit }.count
+        selectedDeveloperStorageItems.count { $0.xcodeActivityRule == .requiresXcodeQuit }
     }
 
     var selectedDeveloperStorageHasIrreversibleOperations: Bool {
@@ -607,7 +613,7 @@ final class ScanReviewStore: ObservableObject {
     }
 
     func selectedCount(for category: CleanupCategory) -> Int {
-        selectedItems.filter { $0.category == category }.count
+        selectedItems.count { $0.category == category }
     }
 
     func selectedEntryCount(for item: ReviewItem) -> Int {
@@ -640,7 +646,7 @@ final class ScanReviewStore: ObservableObject {
     }
 
     func visibleSelectedCount(from items: [ReviewItem]) -> Int {
-        visibleReviewItems(from: items).filter(isItemSelected).count
+        visibleReviewItems(from: items).count(where: isItemSelected)
     }
 
     var cleanupPlanValidation: CleanupPlanValidation {
@@ -720,10 +726,8 @@ final class ScanReviewStore: ObservableObject {
         if items[index].duplicateCopies.isEmpty {
             items[index].isSelected = isSelected
         } else {
-            for copyIndex in items[index].duplicateCopies.indices {
-                if !items[index].duplicateCopies[copyIndex].isRecommendedKeep {
-                    items[index].duplicateCopies[copyIndex].isSelected = isSelected
-                }
+            for copyIndex in items[index].duplicateCopies.indices where !items[index].duplicateCopies[copyIndex].isRecommendedKeep {
+                items[index].duplicateCopies[copyIndex].isSelected = isSelected
             }
             items[index].isSelected = isSelected
         }
@@ -1060,8 +1064,8 @@ final class ScanReviewStore: ObservableObject {
         let entry = CleanupHistoryEntry(
             bytesFreed: moved.reduce(Int64(0)) { $0 + $1.bytes },
             movedCount: moved.count,
-            skippedCount: reportItems.filter { $0.status == .skipped }.count,
-            failedCount: reportItems.filter { $0.status == .failed }.count,
+            skippedCount: reportItems.count { $0.status == .skipped },
+            failedCount: reportItems.count { $0.status == .failed },
             bytesByCategory: bytesByCategory
         )
         cleanupHistory = cleanupHistoryStore.record(entry)
@@ -1279,7 +1283,7 @@ final class ScanReviewStore: ObservableObject {
         if item.duplicateCopies.isEmpty {
             return max(1, item.plannedURLs.count)
         }
-        return item.duplicateCopies.filter { !$0.isRecommendedKeep }.count
+        return item.duplicateCopies.count { !$0.isRecommendedKeep }
     }
 
     private func bulkBytes(for item: ReviewItem) -> Int64 {
@@ -1592,8 +1596,7 @@ final class ScanReviewStore: ObservableObject {
 
         let missingCount = selectedItems
             .flatMap { selectedPlannedURLs(for: $0) }
-            .filter { !FileManager.default.fileExists(atPath: $0.path) }
-            .count
+            .count { !FileManager.default.fileExists(atPath: $0.path) }
 
         if missingCount > 0 {
             warnings.append("\(missingCount) selected entries are already missing and will be skipped.")
@@ -1918,25 +1921,76 @@ final class ScanReviewStore: ObservableObject {
         return movedItems + skippedItems + failedItems
     }
 
-    @Published var isLoadingApplications = false
+    var isLoadingApplications = false
 
     /// Quickly scans installed non-system applications so the Applications section
     /// works immediately without waiting for a full multi-folder file index.
     func refreshApplicationsIfNeeded(force: Bool = false) {
+        Task { [weak self] in
+            await self?.refreshApplicationsIfNeededAsync(force: force)
+        }
+    }
+
+    func refreshApplicationsIfNeededAsync(force: Bool = false) async {
         guard !isScanning, !isLoadingApplications else { return }
         if !force && !items(for: .unusedApp).isEmpty { return }
         let roots = appRoots
         isLoadingApplications = true
-        Task { [weak self] in
-            let classified = await Task.detached(priority: .userInitiated) {
-                let analyzer = AppUsageAnalyzer()
-                return analyzer.classify(analyzer.scanApplications(in: roots))
-            }.value
-            guard let self else { return }
-            let appReviewItems = classified.map(Self.appReviewItem(for:))
-            self.items.removeAll { $0.category == .unusedApp }
-            self.items.append(contentsOf: appReviewItems)
-            self.isLoadingApplications = false
+        defer { isLoadingApplications = false }
+        let classified = await Task.detached(priority: .userInitiated) {
+            let analyzer = AppUsageAnalyzer()
+            return analyzer.classify(analyzer.scanApplications(in: roots))
+        }.value
+        guard !Task.isCancelled else { return }
+        let appReviewItems = classified.map(Self.appReviewItem(for:))
+        items.removeAll { $0.category == .unusedApp }
+        items.append(contentsOf: appReviewItems)
+    }
+
+    subscript(startsAtLogin id: String) -> Bool {
+        get { startupItems.first(where: { $0.id == id })?.isDisabled != true }
+        set {
+            guard let item = startupItems.first(where: { $0.id == id }) else { return }
+            setStartsAtLogin(newValue, item: item)
+        }
+    }
+
+    subscript(everydaySelected id: String) -> Bool {
+        get { everydaySelection.contains(id) }
+        set {
+            let isSelected = everydaySelection.contains(id)
+            guard newValue != isSelected else { return }
+            guard let item = everydayResults.values.lazy.flatMap(\.items).first(where: { $0.id == id }) else { return }
+            toggleEverydaySelection(item)
+        }
+    }
+
+    subscript(developerStorageSelected id: String) -> Bool {
+        get { selectedDeveloperStorageItemIDs.contains(id) }
+        set {
+            guard let item = developerStorageInventory.items.first(where: { $0.id == id }) else { return }
+            setDeveloperStorageItemSelection(item, isSelected: newValue)
+        }
+    }
+
+    subscript(reviewItemSelected id: ReviewItem.ID) -> Bool {
+        get { items.first(where: { $0.id == id })?.isSelected ?? false }
+        set {
+            guard let item = items.first(where: { $0.id == id }) else { return }
+            setSelection(for: item, isSelected: newValue)
+        }
+    }
+
+    subscript(duplicateCopySelected itemID: ReviewItem.ID, copyID copyID: DuplicateCopyReview.ID) -> Bool {
+        get {
+            items.first(where: { $0.id == itemID })?
+                .duplicateCopies.first(where: { $0.id == copyID })?
+                .isSelected ?? false
+        }
+        set {
+            guard let item = items.first(where: { $0.id == itemID }),
+                  let copy = item.duplicateCopies.first(where: { $0.id == copyID }) else { return }
+            setDuplicateCopySelection(item: item, copy: copy, isSelected: newValue)
         }
     }
 

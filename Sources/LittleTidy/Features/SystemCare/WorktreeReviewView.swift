@@ -3,28 +3,61 @@ import LittleTidyCore
 import Observation
 import SwiftUI
 
+struct WorktreeMessageRow: Identifiable, Equatable {
+    let id: UUID
+    let text: String
+}
+
 @MainActor
 @Observable
 final class WorktreeReviewStore {
-    let root: URL
+    var root: URL
     var records: [GitWorktreeRecord] = []
-    var issues: [String] = []
+    var issueRows: [WorktreeMessageRow] = []
     var inspection: WorktreeInspection?
+    var inspectionBlockerRows: [WorktreeMessageRow] = []
     var isWorking = false
     var isRemoving = false
     var message: String?
-    @ObservationIgnored private let manager: GitWorktreeManager
+    @ObservationIgnored private var manager: GitWorktreeManager
     @ObservationIgnored private var operation: Task<Void, Never>?
-    init(root: URL) { self.root = root; manager = GitWorktreeManager(root: root) }
+
+    static var defaultRoot: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex/worktrees")
+    }
+
+    init(root: URL = WorktreeReviewStore.defaultRoot) {
+        self.root = root
+        self.manager = GitWorktreeManager(root: root)
+    }
+
+    func switchRoot(to newRoot: URL) {
+        operation?.cancel()
+        operation = nil
+        root = newRoot
+        manager = GitWorktreeManager(root: newRoot)
+        records = []
+        issueRows = []
+        inspection = nil
+        inspectionBlockerRows = []
+        isWorking = false
+        isRemoving = false
+        message = nil
+        scan()
+    }
+
     func scan() {
         guard !isWorking else { return }
-        inspection = nil; isWorking = true; message = nil
+        inspection = nil; inspectionBlockerRows = []; isWorking = true; message = nil
         operation = Task {
             defer { isWorking = false; operation = nil }
             do {
                 let result = try await manager.discover()
                 try Task.checkCancellation()
-                records = result.worktrees; issues = result.issues
+                records = result.worktrees
+                issueRows = result.issues.enumerated().map { index, text in
+                    WorktreeMessageRow(id: StableRowID.uuid(for: "issue:\(index):\(text)"), text: text)
+                }
             } catch is CancellationError { message = "Scan stopped. Results may be partial." }
             catch { message = error.localizedDescription }
         }
@@ -34,9 +67,15 @@ final class WorktreeReviewStore {
         isWorking = true; message = nil
         operation = Task {
             defer { isWorking = false; operation = nil }
-            do { inspection = try await manager.inspect(record) }
+            do {
+                let inspected = try await manager.inspect(record)
+                inspection = inspected
+                inspectionBlockerRows = inspected.blockers.enumerated().map { index, text in
+                    WorktreeMessageRow(id: StableRowID.uuid(for: "blocker:\(index):\(text)"), text: text)
+                }
+            }
             catch is CancellationError { message = "Check stopped." }
-            catch { inspection = nil; message = error.localizedDescription }
+            catch { inspection = nil; inspectionBlockerRows = []; message = error.localizedDescription }
         }
     }
     func remove(ownerStopped: Bool) {
@@ -47,20 +86,19 @@ final class WorktreeReviewStore {
             defer { isWorking = false; isRemoving = false; operation = nil }
             do {
                 try await manager.remove(inspection, allowPermanentDeletion: allowed, ownerStoppedConfirmed: ownerStopped)
-                records.removeAll { $0.id == inspection.worktree.id }; self.inspection = nil
+                records.removeAll { $0.id == inspection.worktree.id }; self.inspection = nil; self.inspectionBlockerRows = []
                 message = "Worktree removed through Git. Its branch remains in the repository."
-            } catch { self.inspection = nil; message = error.localizedDescription }
+            } catch { self.inspection = nil; self.inspectionBlockerRows = []; message = error.localizedDescription }
         }
     }
     func stop() { if !isRemoving { operation?.cancel() } }
 }
 
 struct WorktreeReviewView: View {
+    var root: URL?
     @Environment(\.dismiss) private var dismiss
-    @State private var model: WorktreeReviewStore
-    init(root: URL? = nil) {
-        _model = State(initialValue: WorktreeReviewStore(root: root ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex/worktrees")))
-    }
+    @State private var model = WorktreeReviewStore()
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
@@ -82,26 +120,33 @@ struct WorktreeReviewView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if let inspection = model.inspection {
-                        WorktreeInspectionView(inspection: inspection, model: model)
+                        WorktreeInspectionView(inspection: inspection, blockerRows: model.inspectionBlockerRows, model: model)
                     } else {
                         if model.records.isEmpty && !model.isWorking {
                             ContentUnavailableView("No linked worktrees found", systemImage: "point.3.connected.trianglepath.dotted", description: Text("Choose a folder containing linked worktrees. Only worktrees inside the selected folder are listed; discovery is limited to four levels."))
                         }
                         ForEach(model.records, id: \.rowID) { record in WorktreeInventoryRow(record: record, model: model) }
                     }
-                    ForEach(Array(model.issues.enumerated()), id: \.offset) { _, issue in Text(issue).font(.caption).foregroundStyle(Color.cleanerWarning).textSelection(.enabled) }
+                    ForEach(model.issueRows) { issue in Text(issue.text).font(.caption).foregroundStyle(Color.cleanerWarning).textSelection(.enabled) }
                 }
             }
         }
         .padding(24).frame(width: 780, height: 560)
-        .task { model.scan() }
+        .task(id: root) {
+            let targetRoot = root ?? WorktreeReviewStore.defaultRoot
+            if model.root != targetRoot {
+                model.switchRoot(to: targetRoot)
+            } else {
+                model.scan()
+            }
+        }
         .onDisappear { model.stop() }
     }
     private func chooseFolder() {
         let panel = NSOpenPanel(); panel.canChooseFiles = false; panel.canChooseDirectories = true
         panel.prompt = "Inspect Worktrees"
         if panel.runModal() == .OK, let url = panel.url {
-            model = WorktreeReviewStore(root: url); model.scan()
+            model.switchRoot(to: url)
         }
     }
 }
@@ -126,6 +171,7 @@ private struct WorktreeInventoryRow: View {
 
 private struct WorktreeInspectionView: View {
     let inspection: WorktreeInspection
+    let blockerRows: [WorktreeMessageRow]
     let model: WorktreeReviewStore
     @Environment(\.openSettings) private var openSettings
     @State private var ownerStopped = false
@@ -136,14 +182,14 @@ private struct WorktreeInspectionView: View {
             HStack {
                 Text("Worktree review").font(.headline)
                 Spacer()
-                Button("Back to List") { model.inspection = nil }.disabled(model.isWorking)
+                Button("Back to List") { model.inspection = nil; model.inspectionBlockerRows = [] }.disabled(model.isWorking)
             }
             Text(inspection.worktree.path).font(.caption.monospaced()).textSelection(.enabled)
             Text(inspection.worktree.branch ?? "Detached HEAD").font(.callout.bold())
             Text("Size: \(inspection.bytes.map { ByteCountFormatter.cleanerString(from: $0) } ?? "Unknown")")
             Text(inspection.gitStatus).font(.callout)
             Text(inspection.activity).font(.callout)
-            ForEach(Array(inspection.blockers.enumerated()), id: \.offset) { _, blocker in Text(blocker).foregroundStyle(Color.cleanerWarning) }
+            ForEach(blockerRows) { blocker in Text(blocker.text).foregroundStyle(Color.cleanerWarning) }
             if !inspection.changes.isEmpty {
                 Text("Changes and ignored data (up to 100 entries)").font(.headline)
                 Text(inspection.changes.joined(separator: "\n")).font(.caption.monospaced()).textSelection(.enabled)

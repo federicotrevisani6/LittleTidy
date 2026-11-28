@@ -112,7 +112,7 @@ public enum SmartCareCleanPlanner {
                 cardID: card,
                 itemCount: members.count,
                 bytes: members.reduce(0) { $0 + $1.bytes },
-                irreversibleCount: members.filter(\.isIrreversibleCleanup).count
+                irreversibleCount: members.count(where: \.isIrreversibleCleanup)
             )
         }
 

@@ -94,7 +94,7 @@ public struct CleanupSummary: Equatable, Sendable {
             skipped: problems(.skipped),
             failed: problems(.failed),
             restorable: restorable,
-            irreversibleCount: removed.filter { !$0.movedToTrash }.count
+            irreversibleCount: removed.count { !$0.movedToTrash }
         )
     }
 }

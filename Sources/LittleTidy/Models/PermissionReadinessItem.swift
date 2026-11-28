@@ -1,7 +1,7 @@
 import Foundation
 
-struct PermissionReadinessItem: Identifiable {
-    enum Severity {
+struct PermissionReadinessItem: Identifiable, Equatable {
+    enum Severity: Equatable {
         case ready
         case advisory
         case warning

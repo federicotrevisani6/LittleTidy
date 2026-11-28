@@ -39,11 +39,8 @@ struct SystemCareView: View {
                 }
             }.padding(24)
         }
-        .onAppear {
+        .onChange(of: section, initial: true) { _, _ in
             store.refreshHelperStatus()
-            autoRefreshSection()
-        }
-        .onChange(of: section) { _, _ in
             autoRefreshSection()
         }
         .sheet(isPresented: $showingWorktrees) { WorktreeReviewView() }

@@ -21,12 +21,12 @@ public struct TrashEmptyPreview: Equatable, Sendable {
     /// Items from the last cleanup first, then largest first.
     public let items: [TrashEmptyItem]
     public var totalBytes: Int64 { items.reduce(0) { $0 + $1.bytes } }
-    public var fromLastCleanupCount: Int { items.filter(\.isFromLastCleanup).count }
+    public var fromLastCleanupCount: Int { items.count(where: \.isFromLastCleanup) }
 
     public init(items: [TrashEmptyItem]) { self.items = items }
 }
 
-public struct TrashEmptyResult: Sendable {
+public struct TrashEmptyResult: Equatable, Sendable {
     public struct Skipped: Sendable, Equatable {
         public let url: URL
         public let reason: String

@@ -20,6 +20,7 @@ public struct PhysicalCleaningGate: Sendable, Equatable {
         )
     }
 
+    @discardableResult
     public mutating func pruneExpiredTaps(at timestamp: TimeInterval) -> PhysicalCleaningEscapeProgress {
         let cutoff = timestamp - configuration.unlockEscapeWindowSeconds
         escapeTapTimestamps.removeAll { $0 < cutoff }

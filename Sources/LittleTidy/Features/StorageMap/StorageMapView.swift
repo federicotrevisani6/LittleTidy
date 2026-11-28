@@ -85,32 +85,21 @@ enum TreemapLayout {
     }
 }
 
-struct StorageMapView: View {
-    @ObservedObject var store: ScanReviewStore
-    @State private var activeRootURL: URL?
-    @State private var navigationStack: [URL] = []
-    @State private var liveFolders: [FolderUsage] = []
-    @State private var isMeasuringLive = false
-    @State private var liveMessage: String?
-    @State private var liveTask: Task<Void, Never>?
-    @State private var deepCleanTarget: StorageLocation?
+@MainActor
+@Observable
+private final class StorageMapController {
+    var activeRootURL: URL?
+    var navigationStack: [URL] = []
+    var liveFolders: [FolderUsage] = []
+    var isMeasuringLive = false
+    var liveMessage: String?
+    var deepCleanTarget: StorageLocation?
 
-    private var currentDirectoryURL: URL? {
-        navigationStack.last ?? activeRootURL
-    }
+    let quickRoots: [StorageMapQuickRoot]
 
-    private var displayedFolders: [FolderUsage] {
-        if activeRootURL != nil {
-            return liveFolders
-        }
-        return store.folderUsage
-    }
+    @ObservationIgnored private var liveTask: Task<Void, Never>?
 
-    private var totalBytes: Int64 {
-        displayedFolders.reduce(Int64(0)) { $0 + $1.bytes }
-    }
-
-    private var quickRoots: [StorageMapQuickRoot] {
+    init() {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let candidates: [(String, URL)] = [
             ("Home (~)", home),
@@ -118,187 +107,30 @@ struct StorageMapView: View {
             ("Downloads", home.appendingPathComponent("Downloads", isDirectory: true)),
             ("Documents", home.appendingPathComponent("Documents", isDirectory: true))
         ]
-        return candidates.enumerated().compactMap { index, candidate in
+        self.quickRoots = candidates.enumerated().compactMap { index, candidate in
             guard FileManager.default.fileExists(atPath: candidate.1.path) else { return nil }
             return StorageMapQuickRoot(id: index, label: candidate.0, url: candidate.1)
         }
     }
 
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                StorageMapHeaderSection(
-                    navigationStack: navigationStack,
-                    onNavigateUp: { navigateUp() }
-                )
-                .environment(
-                    \.storageMapJumpToBreadcrumb,
-                    StorageMapBreadcrumbAction(ownerID: ObjectIdentifier(store)) { jumpToBreadcrumb(index: $0) }
-                )
-                StorageMapRootSelectorBar(
-                    hasScanResults: !store.folderUsage.isEmpty,
-                    activeRootURL: activeRootURL,
-                    quickRoots: quickRoots,
-                    onSelectScanResults: {
-                        liveTask?.cancel()
-                        isMeasuringLive = false
-                        activeRootURL = nil
-                        navigationStack = []
-                        liveMessage = nil
-                    },
-                    onChooseCustomFolder: { chooseCustomFolder() }
-                )
-                .environment(
-                    \.storageMapSelectRoot,
-                    StorageMapSelectRootAction(ownerID: ObjectIdentifier(store)) { mapDirectory($0, asNewRoot: true) }
-                )
-
-                if let liveMessage {
-                    Text(liveMessage)
-                        .font(.caption)
-                        .foregroundStyle(Color.cleanerWarning)
-                }
-
-                if store.isScanning && activeRootURL == nil {
-                    VStack(spacing: 12) {
-                        ProgressView("Scanning folders for Storage Map…")
-                        if let loc = store.currentScanLocation {
-                            Text(loc)
-                                .font(.caption.monospaced())
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                        Text("\(store.scannedFiles.formatted()) files indexed so far")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(32)
-                    .cleanerSurface()
-                } else if isMeasuringLive && displayedFolders.isEmpty {
-                    VStack(spacing: 12) {
-                        ProgressView("Measuring folder sizes in \(currentDirectoryURL?.lastPathComponent ?? "folder")…")
-                        Button("Cancel") {
-                            liveTask?.cancel()
-                            isMeasuringLive = false
-                        }
-                        .controlSize(.small)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(32)
-                    .cleanerSurface()
-                } else if displayedFolders.isEmpty {
-                    ContentUnavailableView {
-                        Label("No Storage Data Yet", systemImage: "chart.pie")
-                    } description: {
-                        Text("Inspect your Home directory right away or run a full scan across your approved folders (\(store.scanRoots.map(\.lastPathComponent).joined(separator: ", "))).")
-                    } actions: {
-                        Button("Map Home (~)") {
-                            mapDirectory(FileManager.default.homeDirectoryForCurrentUser, asNewRoot: true)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        Button("Scan Approved Folders") {
-                            activeRootURL = nil
-                            navigationStack = []
-                            store.startOrCancelScan()
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(24)
-                    .cleanerSurface()
-                } else {
-                    HStack {
-                        Text("\(displayedFolders.count) items")
-                            .font(.subheadline.weight(.medium))
-                        if isMeasuringLive {
-                            ProgressView()
-                                .controlSize(.small)
-                            Text("Updating…")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Text("\(ByteCountFormatter.cleanerString(from: totalBytes)) mapped")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    GeometryReader { geometry in
-                        let bounds = CGRect(origin: .zero, size: geometry.size)
-                        let weights = displayedFolders.map { Double(max($0.bytes, 1)) }
-                        let rects = TreemapLayout.rects(forWeights: weights, in: bounds)
-
-                        ZStack(alignment: .topLeading) {
-                            ForEach(Array(displayedFolders.enumerated()), id: \.element.rowID) { index, folder in
-                                TreemapTile(
-                                    folder: folder,
-                                    rank: index,
-                                    count: displayedFolders.count,
-                                    onSelect: {
-                                        drillInto(folder.url)
-                                    },
-                                    onReveal: {
-                                        store.revealInFinder(forURL: folder.url)
-                                    },
-                                    onDeepClean: {
-                                        openInDeepCleaning(folder.url)
-                                    }
-                                )
-                                .frame(width: max(0, rects[index].width - 2), height: max(0, rects[index].height - 2))
-                                .offset(x: rects[index].minX, y: rects[index].minY)
-                            }
-                        }
-                    }
-                    .frame(height: 420)
-                    .cleanerSurface()
-
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text(currentDirectoryURL == nil ? "Largest Scanned Folders" : "Largest Items in \(currentDirectoryURL?.lastPathComponent ?? "")")
-                                .font(.headline)
-                            Spacer()
-                            if let current = currentDirectoryURL {
-                                Button("Open in Deep Cleaning…", systemImage: "magnifyingglass.circle") {
-                                    openInDeepCleaning(current)
-                                }
-                                .controlSize(.small)
-                            }
-                        }
-
-                        ForEach(displayedFolders.prefix(20), id: \.rowID) { folder in
-                            StorageFolderRow(
-                                folder: folder,
-                                totalBytes: totalBytes,
-                                onDrillDown: { drillInto(folder.url) },
-                                onDeepClean: { openInDeepCleaning(folder.url) },
-                                reveal: { store.revealInFinder(forURL: folder.url) }
-                            )
-                        }
-                    }
-                    .padding(16)
-                    .cleanerSurface()
-                }
-            }
-            .padding(24)
-        }
-        .sheet(item: $deepCleanTarget) { location in
-            StorageFolderBrowser(root: location, startInDeepCleaning: true)
-        }
-        .onAppear {
-            // Auto-map Home (~) right away if no scan has populated folderUsage yet so Storage Map
-            // works immediately without forcing the user to add folders manually.
-            if store.folderUsage.isEmpty && !store.isScanning && activeRootURL == nil && liveFolders.isEmpty {
-                mapDirectory(FileManager.default.homeDirectoryForCurrentUser, asNewRoot: true)
-            }
-        }
-        .onDisappear {
-            liveTask?.cancel()
-        }
+    var currentDirectoryURL: URL? {
+        navigationStack.last ?? activeRootURL
     }
 
-    private func chooseCustomFolder() {
+    func selectScanResults() {
+        liveTask?.cancel()
+        isMeasuringLive = false
+        activeRootURL = nil
+        navigationStack = []
+        liveMessage = nil
+    }
+
+    func cancelLiveMeasurement() {
+        liveTask?.cancel()
+        isMeasuringLive = false
+    }
+
+    func chooseCustomFolder() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
@@ -310,7 +142,7 @@ struct StorageMapView: View {
         }
     }
 
-    private func drillInto(_ url: URL) {
+    func drillInto(_ url: URL, store: ScanReviewStore) {
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue else {
             store.revealInFinder(forURL: url)
@@ -330,7 +162,7 @@ struct StorageMapView: View {
         }
     }
 
-    private func navigateUp() {
+    func navigateUp() {
         guard navigationStack.count > 1 else { return }
         navigationStack.removeLast()
         if let parent = navigationStack.last {
@@ -338,7 +170,7 @@ struct StorageMapView: View {
         }
     }
 
-    private func jumpToBreadcrumb(index: Int) {
+    func jumpToBreadcrumb(index: Int) {
         guard index < navigationStack.count else { return }
         navigationStack = Array(navigationStack.prefix(index + 1))
         if let target = navigationStack.last {
@@ -346,7 +178,7 @@ struct StorageMapView: View {
         }
     }
 
-    private func mapDirectory(_ url: URL, asNewRoot: Bool) {
+    func mapDirectory(_ url: URL, asNewRoot: Bool) {
         let standardized = url.standardizedFileURL
         if asNewRoot {
             activeRootURL = standardized
@@ -357,6 +189,17 @@ struct StorageMapView: View {
             }
         }
         measureDirectory(standardized, root: activeRootURL ?? standardized)
+    }
+
+    func openInDeepCleaning(_ url: URL) {
+        var isDir: ObjCBool = false
+        let targetURL: URL
+        if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
+            targetURL = url
+        } else {
+            targetURL = url.deletingLastPathComponent()
+        }
+        deepCleanTarget = StorageLocation(name: targetURL.lastPathComponent, path: targetURL.path, explanation: "")
     }
 
     private func measureDirectory(_ directory: URL, root: URL) {
@@ -376,9 +219,7 @@ struct StorageMapView: View {
                 for entry in listing.entries {
                     try Task.checkCancellation()
                     if Date() > deadline {
-                        await MainActor.run {
-                            liveMessage = "Stopped measuring remaining small folders after 30s."
-                        }
+                        liveMessage = "Stopped measuring remaining small folders after 30s."
                         break
                     }
                     if entry.issue != nil { continue }
@@ -389,35 +230,201 @@ struct StorageMapView: View {
                             bytes: bytes,
                             fileCount: 0
                         ))
-                        let snapshot = Array(measured.sorted { $0.bytes > $1.bytes }.prefix(30))
-                        await MainActor.run {
-                            liveFolders = snapshot
-                        }
+                        liveFolders = Array(measured.sorted { $0.bytes > $1.bytes }.prefix(30))
                     }
                 }
-                await MainActor.run {
-                    isMeasuringLive = false
-                }
+                isMeasuringLive = false
             } catch is CancellationError {
-                await MainActor.run { isMeasuringLive = false }
+                isMeasuringLive = false
             } catch {
-                await MainActor.run {
-                    liveMessage = error.localizedDescription
-                    isMeasuringLive = false
-                }
+                liveMessage = error.localizedDescription
+                isMeasuringLive = false
             }
         }
     }
+}
 
-    private func openInDeepCleaning(_ url: URL) {
-        var isDir: ObjCBool = false
-        let targetURL: URL
-        if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
-            targetURL = url
-        } else {
-            targetURL = url.deletingLastPathComponent()
+struct StorageMapView: View {
+    let store: ScanReviewStore
+    @State private var controller = StorageMapController()
+
+    private var displayedFolders: [FolderUsage] {
+        if controller.activeRootURL != nil {
+            return controller.liveFolders
         }
-        deepCleanTarget = StorageLocation(name: targetURL.lastPathComponent, path: targetURL.path, explanation: "")
+        return store.folderUsage
+    }
+
+    private var totalBytes: Int64 {
+        displayedFolders.reduce(Int64(0)) { $0 + $1.bytes }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                StorageMapHeaderSection(controller: controller)
+                StorageMapRootSelectorBar(
+                    hasScanResults: !store.folderUsage.isEmpty,
+                    controller: controller
+                )
+
+                if let liveMessage = controller.liveMessage {
+                    Text(liveMessage)
+                        .font(.caption)
+                        .foregroundStyle(Color.cleanerWarning)
+                }
+
+                if store.isScanning && controller.activeRootURL == nil {
+                    VStack(spacing: 12) {
+                        ProgressView("Scanning folders for Storage Map…")
+                        if let loc = store.currentScanLocation {
+                            Text(loc)
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        Text("\(store.scannedFiles.formatted()) files indexed so far")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(32)
+                    .cleanerSurface()
+                } else if controller.isMeasuringLive && displayedFolders.isEmpty {
+                    VStack(spacing: 12) {
+                        ProgressView("Measuring folder sizes in \(controller.currentDirectoryURL?.lastPathComponent ?? "folder")…")
+                        Button("Cancel") {
+                            controller.cancelLiveMeasurement()
+                        }
+                        .controlSize(.small)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(32)
+                    .cleanerSurface()
+                } else if displayedFolders.isEmpty {
+                    ContentUnavailableView {
+                        Label("No Storage Data Yet", systemImage: "chart.pie")
+                    } description: {
+                        Text("Inspect your Home directory right away or run a full scan across your approved folders (\(store.scanRoots.map(\.lastPathComponent).joined(separator: ", "))).")
+                    } actions: {
+                        Button("Map Home (~)") {
+                            controller.mapDirectory(FileManager.default.homeDirectoryForCurrentUser, asNewRoot: true)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        Button("Scan Approved Folders") {
+                            controller.selectScanResults()
+                            store.startOrCancelScan()
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(24)
+                    .cleanerSurface()
+                } else {
+                    HStack {
+                        Text("\(displayedFolders.count) items")
+                            .font(.subheadline.weight(.medium))
+                        if controller.isMeasuringLive {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text("Updating…")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text("\(ByteCountFormatter.cleanerString(from: totalBytes)) mapped")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    TreemapSwiftUILayout {
+                        ForEach(Array(displayedFolders.enumerated()), id: \.element.rowID) { index, folder in
+                            TreemapTile(
+                                name: folder.name,
+                                url: folder.url,
+                                bytes: folder.bytes,
+                                rank: index,
+                                count: displayedFolders.count,
+                                store: store,
+                                controller: controller
+                            )
+                            .layoutValue(key: TreemapWeightKey.self, value: Double(max(folder.bytes, 1)))
+                        }
+                    }
+                    .frame(height: 420)
+                    .cleanerSurface()
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text(controller.currentDirectoryURL == nil ? "Largest Scanned Folders" : "Largest Items in \(controller.currentDirectoryURL?.lastPathComponent ?? "")")
+                                .font(.headline)
+                            Spacer()
+                            if let current = controller.currentDirectoryURL {
+                                Button("Open in Deep Cleaning…", systemImage: "magnifyingglass.circle") {
+                                    controller.openInDeepCleaning(current)
+                                }
+                                .controlSize(.small)
+                            }
+                        }
+
+                        ForEach(displayedFolders.prefix(20), id: \.rowID) { folder in
+                            StorageFolderRow(
+                                name: folder.name,
+                                url: folder.url,
+                                bytes: folder.bytes,
+                                fileCount: folder.fileCount,
+                                totalBytes: totalBytes,
+                                store: store,
+                                controller: controller
+                            )
+                        }
+                    }
+                    .padding(16)
+                    .cleanerSurface()
+                }
+            }
+            .padding(24)
+        }
+        .sheet(item: $controller.deepCleanTarget) { location in
+            StorageFolderBrowser(root: location, startInDeepCleaning: true)
+        }
+        .onAppear {
+            // Auto-map Home (~) right away if no scan has populated folderUsage yet so Storage Map
+            // works immediately without forcing the user to add folders manually.
+            if store.folderUsage.isEmpty && !store.isScanning && controller.activeRootURL == nil && controller.liveFolders.isEmpty {
+                controller.mapDirectory(FileManager.default.homeDirectoryForCurrentUser, asNewRoot: true)
+            }
+        }
+        .onDisappear {
+            controller.cancelLiveMeasurement()
+        }
+    }
+}
+
+private struct TreemapWeightKey: LayoutValueKey {
+    static let defaultValue: Double = 1
+}
+
+private struct TreemapSwiftUILayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let weights = subviews.map { $0[TreemapWeightKey.self] }
+        let localBounds = CGRect(origin: .zero, size: bounds.size)
+        let rects = TreemapLayout.rects(forWeights: weights, in: localBounds)
+        for (subview, rect) in zip(subviews, rects) {
+            let width = max(0, rect.width - 2)
+            let height = max(0, rect.height - 2)
+            subview.place(
+                at: CGPoint(x: bounds.minX + rect.minX, y: bounds.minY + rect.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: width, height: height)
+            )
+        }
     }
 }
 
@@ -433,44 +440,13 @@ private struct StorageMapBreadcrumb: Identifiable {
     let isLast: Bool
 }
 
-private struct StorageMapBreadcrumbAction: Equatable {
-    let ownerID: ObjectIdentifier?
-    let perform: (Int) -> Void
-
-    init(ownerID: ObjectIdentifier? = nil, perform: @escaping (Int) -> Void = { _ in }) {
-        self.ownerID = ownerID
-        self.perform = perform
-    }
-
-    static func == (lhs: Self, rhs: Self) -> Bool { lhs.ownerID == rhs.ownerID }
-    func callAsFunction(_ index: Int) { perform(index) }
-}
-
-private struct StorageMapSelectRootAction: Equatable {
-    let ownerID: ObjectIdentifier?
-    let perform: (URL) -> Void
-
-    init(ownerID: ObjectIdentifier? = nil, perform: @escaping (URL) -> Void = { _ in }) {
-        self.ownerID = ownerID
-        self.perform = perform
-    }
-
-    static func == (lhs: Self, rhs: Self) -> Bool { lhs.ownerID == rhs.ownerID }
-    func callAsFunction(_ url: URL) { perform(url) }
-}
-
-private extension EnvironmentValues {
-    @Entry var storageMapJumpToBreadcrumb = StorageMapBreadcrumbAction()
-    @Entry var storageMapSelectRoot = StorageMapSelectRootAction()
-}
-
 private struct StorageMapHeaderSection: View {
-    let navigationStack: [URL]
-    let onNavigateUp: () -> Void
+    let controller: StorageMapController
 
     private var breadcrumbs: [StorageMapBreadcrumb] {
-        let lastIndex = navigationStack.count - 1
-        return navigationStack.enumerated().map { index, url in
+        let stack = controller.navigationStack
+        let lastIndex = stack.count - 1
+        return stack.enumerated().map { index, url in
             StorageMapBreadcrumb(
                 id: index,
                 title: url.lastPathComponent.isEmpty ? url.path : url.lastPathComponent,
@@ -485,8 +461,10 @@ private struct StorageMapHeaderSection: View {
                 Text("Storage Map")
                     .font(.title2.weight(.semibold))
                 Spacer()
-                if navigationStack.count > 1 {
-                    Button(action: onNavigateUp) {
+                if controller.navigationStack.count > 1 {
+                    Button {
+                        controller.navigateUp()
+                    } label: {
                         Label("Up", systemImage: "chevron.left")
                     }
                     .buttonStyle(.bordered)
@@ -494,11 +472,11 @@ private struct StorageMapHeaderSection: View {
                 }
             }
 
-            if !navigationStack.isEmpty {
+            if !controller.navigationStack.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 4) {
                         ForEach(breadcrumbs) { crumb in
-                            StorageMapBreadcrumbItem(crumb: crumb)
+                            StorageMapBreadcrumbItem(crumb: crumb, controller: controller)
                         }
                     }
                 }
@@ -513,14 +491,14 @@ private struct StorageMapHeaderSection: View {
 
 private struct StorageMapBreadcrumbItem: View {
     let crumb: StorageMapBreadcrumb
-    @Environment(\.storageMapJumpToBreadcrumb) private var jumpToBreadcrumb
+    let controller: StorageMapController
 
     var body: some View {
         if crumb.id > 0 {
             Text("/").foregroundStyle(.tertiary)
         }
         Button(crumb.title) {
-            jumpToBreadcrumb(crumb.id)
+            controller.jumpToBreadcrumb(index: crumb.id)
         }
         .buttonStyle(.plain)
         .font(crumb.isLast ? .subheadline.weight(.semibold) : .subheadline)
@@ -530,44 +508,48 @@ private struct StorageMapBreadcrumbItem: View {
 
 private struct StorageMapRootSelectorBar: View {
     let hasScanResults: Bool
-    let activeRootURL: URL?
-    let quickRoots: [StorageMapQuickRoot]
-    let onSelectScanResults: () -> Void
-    let onChooseCustomFolder: () -> Void
+    let controller: StorageMapController
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 if hasScanResults {
-                    Button("Scan Results", action: onSelectScanResults)
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .tint(activeRootURL == nil ? Color.accentColor : nil)
+                    Button("Scan Results") {
+                        controller.selectScanResults()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .tint(controller.activeRootURL == nil ? Color.accentColor : nil)
                 }
 
-                ForEach(quickRoots) { item in
+                ForEach(controller.quickRoots) { item in
                     StorageMapQuickRootButton(
-                        item: item,
-                        isActive: activeRootURL?.standardizedFileURL == item.url.standardizedFileURL
+                        label: item.label,
+                        url: item.url,
+                        isActive: controller.activeRootURL?.standardizedFileURL == item.url.standardizedFileURL,
+                        controller: controller
                     )
                 }
 
-                Button("Choose Folder…", systemImage: "folder", action: onChooseCustomFolder)
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                Button("Choose Folder…", systemImage: "folder") {
+                    controller.chooseCustomFolder()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
             }
         }
     }
 }
 
 private struct StorageMapQuickRootButton: View {
-    let item: StorageMapQuickRoot
+    let label: String
+    let url: URL
     let isActive: Bool
-    @Environment(\.storageMapSelectRoot) private var selectRoot
+    let controller: StorageMapController
 
     var body: some View {
-        Button(item.label) {
-            selectRoot(item.url)
+        Button(label) {
+            controller.mapDirectory(url, asNewRoot: true)
         }
         .buttonStyle(.bordered)
         .controlSize(.small)
@@ -576,17 +558,20 @@ private struct StorageMapQuickRootButton: View {
 }
 
 private struct TreemapTile: View {
-    let folder: FolderUsage
+    let name: String
+    let url: URL
+    let bytes: Int64
     let rank: Int
     let count: Int
-    let onSelect: () -> Void
-    let onReveal: () -> Void
-    let onDeepClean: () -> Void
+    let store: ScanReviewStore
+    let controller: StorageMapController
 
     @State private var isHovered = false
 
     var body: some View {
-        Button(action: onSelect) {
+        Button {
+            controller.drillInto(url, store: store)
+        } label: {
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(tileColor)
@@ -598,11 +583,11 @@ private struct TreemapTile: View {
                 GeometryReader { proxy in
                     if proxy.size.width > 55, proxy.size.height > 32 {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(folder.name)
+                            Text(name)
                                 .font(.caption.weight(.semibold))
                                 .lineLimit(1)
                                 .truncationMode(.middle)
-                            Text(ByteCountFormatter.cleanerString(from: folder.bytes))
+                            Text(ByteCountFormatter.cleanerString(from: bytes))
                                 .font(.caption2)
                                 .opacity(0.9)
                         }
@@ -615,20 +600,20 @@ private struct TreemapTile: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
-        .help("\(folder.name) — \(ByteCountFormatter.cleanerString(from: folder.bytes))")
+        .help("\(name) — \(ByteCountFormatter.cleanerString(from: bytes))")
         .contextMenu {
-            Button { onSelect() } label: {
+            Button { controller.drillInto(url, store: store) } label: {
                 Label("Open Folder", systemImage: "folder")
             }
-            Button { onDeepClean() } label: {
+            Button { controller.openInDeepCleaning(url) } label: {
                 Label("Open in Deep Cleaning…", systemImage: "magnifyingglass.circle")
             }
-            Button { onReveal() } label: {
+            Button { store.revealInFinder(forURL: url) } label: {
                 Label("Reveal in Finder", systemImage: "magnifyingglass")
             }
             Button {
                 NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(folder.url.path, forType: .string)
+                NSPasteboard.general.setString(url.path, forType: .string)
             } label: {
                 Label("Copy Path", systemImage: "doc.on.clipboard")
             }
@@ -642,15 +627,17 @@ private struct TreemapTile: View {
 }
 
 private struct StorageFolderRow: View {
-    let folder: FolderUsage
+    let name: String
+    let url: URL
+    let bytes: Int64
+    let fileCount: Int
     let totalBytes: Int64
-    let onDrillDown: () -> Void
-    let onDeepClean: () -> Void
-    let reveal: () -> Void
+    let store: ScanReviewStore
+    let controller: StorageMapController
 
     private var share: Double {
         guard totalBytes > 0 else { return 0 }
-        return Double(folder.bytes) / Double(totalBytes)
+        return Double(bytes) / Double(totalBytes)
     }
 
     var body: some View {
@@ -660,11 +647,11 @@ private struct StorageFolderRow: View {
                 .frame(width: 18)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(folder.name)
+                Text(name)
                     .font(.subheadline.weight(.medium))
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text(folder.url.path(percentEncoded: false))
+                Text(url.path(percentEncoded: false))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -675,22 +662,22 @@ private struct StorageFolderRow: View {
             Spacer()
 
             HStack(spacing: 12) {
-                if folder.fileCount > 0 {
-                    Text("\(folder.fileCount) files")
+                if fileCount > 0 {
+                    Text("\(fileCount) files")
                 }
                 Text(share.formatted(.percent.precision(.fractionLength(0...1))))
-                Text(ByteCountFormatter.cleanerString(from: folder.bytes))
+                Text(ByteCountFormatter.cleanerString(from: bytes))
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
             }
             .font(.caption)
             .foregroundStyle(.secondary)
 
-            Button("Open", action: onDrillDown)
+            Button("Open") { controller.drillInto(url, store: store) }
                 .controlSize(.small)
 
             Button {
-                reveal()
+                store.revealInFinder(forURL: url)
             } label: {
                 Image(systemName: "magnifyingglass")
             }
@@ -700,12 +687,12 @@ private struct StorageFolderRow: View {
         }
         .padding(.vertical, 4)
         .contextMenu {
-            Button("Open Folder", action: onDrillDown)
-            Button("Open in Deep Cleaning…", action: onDeepClean)
-            Button("Reveal in Finder", action: reveal)
+            Button("Open Folder") { controller.drillInto(url, store: store) }
+            Button("Open in Deep Cleaning…") { controller.openInDeepCleaning(url) }
+            Button("Reveal in Finder") { store.revealInFinder(forURL: url) }
             Button("Copy Path") {
                 NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(folder.url.path, forType: .string)
+                NSPasteboard.general.setString(url.path, forType: .string)
             }
         }
     }

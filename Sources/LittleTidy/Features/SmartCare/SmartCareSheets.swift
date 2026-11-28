@@ -6,7 +6,7 @@ import SwiftUI
 /// The Trash's own confirmation. Emptying is permanent, so this sheet is
 /// separate from every other cleanup flow and Cancel is its default.
 struct TrashEmptySheet: View {
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
     @Environment(\.dismiss) private var dismiss
 
     private var preview: TrashEmptyPreview? { store.trashPreview }
@@ -137,21 +137,23 @@ private struct TrashEmptyResultView: View {
 /// One confirmation for everything LittleTidy classes as safe: what is
 /// removed for good, what moves to the Trash, and what is left out and why.
 struct CleanAllSafeSheet: View {
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
     @Environment(\.dismiss) private var dismiss
-    let emptyTrash: () -> Void
+    @Environment(\.smartCareEmptyTrashAction) private var parentEmptyTrash
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if let summary = store.cleanAllSummary {
                 CleanupSummaryView(
                     summary: summary,
-                    store: store,
-                    emptyTrash: {
-                        emptyTrash()
+                    store: store
+                )
+                .environment(
+                    \.smartCareEmptyTrashAction,
+                    SmartCareEmptyTrashAction(ownerID: ObjectIdentifier(store)) {
+                        parentEmptyTrash()
                         dismiss()
-                    },
-                    close: { dismiss() }
+                    }
                 )
             } else if store.isCleaningDeveloperStorage {
                 HStack(spacing: 8) {
@@ -159,11 +161,7 @@ struct CleanAllSafeSheet: View {
                     Text("Cleaning…")
                 }
             } else if let plan = store.cleanAllPlan {
-                CleanAllConfirmView(
-                    plan: plan,
-                    onCancel: { dismiss() },
-                    onConfirm: { store.confirmCleanAllSafe() }
-                )
+                CleanAllConfirmView(plan: plan, store: store)
             }
         }
         .padding(24)
@@ -180,8 +178,8 @@ private struct CleanAllPermanentRow: Identifiable {
 
 private struct CleanAllConfirmView: View {
     let plan: SmartCareCleanPlan
-    let onCancel: () -> Void
-    let onConfirm: () -> Void
+    let store: ScanReviewStore
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let permanent = plan.irreversibleItems
@@ -270,8 +268,10 @@ private struct CleanAllConfirmView: View {
 
             HStack {
                 Spacer()
-                Button("Cancel", action: onCancel).keyboardShortcut(.cancelAction)
-                Button(action: onConfirm) {
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button {
+                    store.confirmCleanAllSafe()
+                } label: {
                     HStack(spacing: 6) {
                         if !permanent.isEmpty { Image(systemName: "exclamationmark.triangle.fill") }
                         Text(permanent.isEmpty
@@ -310,9 +310,7 @@ private struct CleanAllConfirmView: View {
 /// what a snapshot still holds, what was not removed and why, and how to undo.
 struct CleanupSummaryView: View {
     let summary: CleanupSummary
-    @ObservedObject var store: ScanReviewStore
-    let emptyTrash: () -> Void
-    let close: () -> Void
+    let store: ScanReviewStore
     /// Only the developer cleanup has a Developer Storage screen to open.
     var showsDeveloperLink = true
 
@@ -339,7 +337,13 @@ struct CleanupSummaryView: View {
             }
 
             if summary.removedCount > 0 {
-                CleanupSummaryPanels(summary: summary, store: store, emptyTrash: emptyTrash)
+                CleanupSummaryPanels(
+                    freedNowBytes: summary.freedNowBytes,
+                    inTrashBytes: summary.inTrashBytes,
+                    restorableCount: summary.restorable.count,
+                    heldBySnapshotBytes: summary.heldBySnapshotBytes,
+                    store: store
+                )
                 if !summary.lines.isEmpty {
                     CleanupSummaryCardLines(lines: summary.lines)
                 }
@@ -368,20 +372,18 @@ struct CleanupSummaryView: View {
             )
             CleanupSummaryActions(
                 showsDeveloperLink: showsDeveloperLink,
-                openDeveloperStorage: {
-                    close()
-                    store.selectedSection = .developerStorage
-                },
-                close: close
+                store: store
             )
         }
     }
 }
 
 private struct CleanupSummaryPanels: View {
-    let summary: CleanupSummary
-    @ObservedObject var store: ScanReviewStore
-    let emptyTrash: () -> Void
+    let freedNowBytes: Int64
+    let inTrashBytes: Int64
+    let restorableCount: Int
+    let heldBySnapshotBytes: Int64?
+    let store: ScanReviewStore
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -390,29 +392,27 @@ private struct CleanupSummaryPanels: View {
                 tint: Color.cleanerSuccess,
                 textTint: Color.cleanerSuccessText,
                 title: "Freed now",
-                bytes: summary.freedNowBytes,
+                bytes: freedNowBytes,
                 text: "Removed for good and available on your disk now."
             )
-            if summary.inTrashBytes > 0 {
+            if inTrashBytes > 0 {
                 CleanupSummaryNumberPanel(
                     symbol: "trash",
                     tint: Color(nsColor: .systemGray),
                     textTint: Color.cleanerSecondaryText,
                     title: "In the Trash",
-                    bytes: summary.inTrashBytes,
+                    bytes: inTrashBytes,
                     text: "Moved, not freed yet. The space comes back when you empty the Trash."
                 ) {
                     CleanupSummaryInTrashActions(
-                        restorableCount: summary.restorable.count,
+                        restorableCount: restorableCount,
                         hasRestoreResult: store.restoreResult != nil,
                         isRestoring: store.isRestoring,
-                        restoreLastCleanup: { store.restoreLastCleanup() },
-                        openTrash: { store.openTrash() },
-                        emptyTrash: emptyTrash
+                        store: store
                     )
                 }
             }
-            if let held = summary.heldBySnapshotBytes {
+            if let held = heldBySnapshotBytes {
                 CleanupSummaryNumberPanel(
                     symbol: "clock.arrow.circlepath",
                     tint: Color.cleanerWarning,
@@ -472,21 +472,24 @@ private struct CleanupSummaryInTrashActions: View {
     let restorableCount: Int
     let hasRestoreResult: Bool
     let isRestoring: Bool
-    let restoreLastCleanup: () -> Void
-    let openTrash: () -> Void
-    let emptyTrash: () -> Void
+    let store: ScanReviewStore
+    @Environment(\.smartCareEmptyTrashAction) private var emptyTrash
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if restorableCount > 0, !hasRestoreResult {
-                Button(action: restoreLastCleanup) {
+                Button {
+                    store.restoreLastCleanup()
+                } label: {
                     Label(restorableCount == 1 ? "Restore" : "Restore All", systemImage: "arrow.uturn.backward")
                 }
                 .disabled(isRestoring)
             }
-            Button("Open Trash", action: openTrash)
+            Button("Open Trash") { store.openTrash() }
             Divider()
-            Button(role: .destructive, action: emptyTrash) {
+            Button(role: .destructive) {
+                emptyTrash()
+            } label: {
                 Label("Empty Trash…", systemImage: "trash").foregroundStyle(Color.cleanerDangerText)
             }
         }
@@ -578,16 +581,24 @@ private struct CleanupSummaryRestoreSection: View {
 
 private struct CleanupSummaryActions: View {
     let showsDeveloperLink: Bool
-    let openDeveloperStorage: () -> Void
-    let close: () -> Void
+    let store: ScanReviewStore
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         HStack {
             Spacer()
             if showsDeveloperLink {
-                Button("Open Developer Storage", action: openDeveloperStorage)
+                Button("Open Developer Storage") {
+                    dismiss()
+                    store.selectedSection = .developerStorage
+                }
             }
-            Button("Done", action: close).keyboardShortcut(.defaultAction)
+            Button("Done") {
+                if !showsDeveloperLink {
+                    store.dismissEverydayReview()
+                }
+                dismiss()
+            }.keyboardShortcut(.defaultAction)
         }
         .controlSize(.small)
     }

@@ -135,7 +135,7 @@ public struct SmartCareCard: Identifiable, Equatable, Sendable {
         entries.filter { $0.tier == tier && !$0.isLeftOut }.reduce(0) { $0 + $1.bytes }
     }
 
-    public var leftOutCount: Int { entries.filter(\.isLeftOut).count }
+    public var leftOutCount: Int { entries.count(where: \.isLeftOut) }
     public var leftOutBytes: Int64 { entries.filter(\.isLeftOut).reduce(0) { $0 + $1.bytes } }
 
     /// Clean acts on recommended entries only, and only on a ready card.

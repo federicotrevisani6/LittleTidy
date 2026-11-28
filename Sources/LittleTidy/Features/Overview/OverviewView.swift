@@ -3,7 +3,7 @@ import LittleTidyCore
 import SwiftUI
 
 struct OverviewView: View {
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
 
     var body: some View {
         ScrollView {
@@ -30,7 +30,7 @@ struct OverviewView: View {
 // MARK: - Header
 
 private struct OverviewHeaderView: View {
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
 
     private var fileCleanupBytes: Int64 {
         store.reclaimableBytes(for: .cache) + store.reclaimableBytes(for: .duplicate)
@@ -102,7 +102,7 @@ private struct OverviewHeaderView: View {
 private struct OverviewRecommendedCleanupAction: View {
     let fileCleanupBytes: Int64
     let developerBytes: Int64
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
 
     var body: some View {
         if fileCleanupBytes > 0, developerBytes > 0 {
@@ -158,7 +158,7 @@ private struct OverviewRecommendedCleanupAction: View {
 // MARK: - Segmented Storage Bar
 
 private struct OverviewStorageBreakdownBar: View {
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -228,7 +228,7 @@ private struct OverviewStorageBreakdownBar: View {
 // MARK: - Category Breakdown Table
 
 private struct OverviewCategoryBreakdownSection: View {
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -243,7 +243,8 @@ private struct OverviewCategoryBreakdownSection: View {
                     color: .blue,
                     totalBytes: store.totalDeveloperBytes,
                     reclaimableBytes: store.recommendedDeveloperReclaimableBytes,
-                    action: { store.selectedSection = .developerStorage }
+                    targetSection: .developerStorage,
+                    store: store
                 )
 
                 Divider()
@@ -255,7 +256,8 @@ private struct OverviewCategoryBreakdownSection: View {
                     color: .green,
                     totalBytes: store.reclaimableBytes(for: .cache),
                     reclaimableBytes: store.reclaimableBytes(for: .cache),
-                    action: { store.selectedSection = .caches }
+                    targetSection: .caches,
+                    store: store
                 )
 
                 Divider()
@@ -267,7 +269,8 @@ private struct OverviewCategoryBreakdownSection: View {
                     color: .orange,
                     totalBytes: store.reclaimableBytes(for: .duplicate),
                     reclaimableBytes: store.reclaimableBytes(for: .duplicate),
-                    action: { store.selectedSection = .duplicates }
+                    targetSection: .duplicates,
+                    store: store
                 )
 
                 Divider()
@@ -279,7 +282,8 @@ private struct OverviewCategoryBreakdownSection: View {
                     color: .purple,
                     totalBytes: store.reclaimableBytes(for: .largeFile),
                     reclaimableBytes: store.reclaimableBytes(for: .largeFile),
-                    action: { store.selectedSection = .largeFiles }
+                    targetSection: .largeFiles,
+                    store: store
                 )
 
                 Divider()
@@ -291,7 +295,8 @@ private struct OverviewCategoryBreakdownSection: View {
                     color: .pink,
                     totalBytes: store.reclaimableBytes(for: .unusedApp),
                     reclaimableBytes: store.reclaimableBytes(for: .unusedApp),
-                    action: { store.selectedSection = .unusedApps }
+                    targetSection: .unusedApps,
+                    store: store
                 )
 
                 Divider()
@@ -303,7 +308,8 @@ private struct OverviewCategoryBreakdownSection: View {
                     color: .teal,
                     totalBytes: store.scannedBytes,
                     reclaimableBytes: nil,
-                    action: { store.selectedSection = .storage }
+                    targetSection: .storage,
+                    store: store
                 )
             }
             .cleanerSurface()
@@ -314,7 +320,7 @@ private struct OverviewCategoryBreakdownSection: View {
 // MARK: - Largest Folders Section
 
 private struct OverviewLargestFoldersSection: View {
-    @ObservedObject var store: ScanReviewStore
+    let store: ScanReviewStore
 
     var body: some View {
         let topFolders = Array(store.folderUsage.prefix(5))
@@ -408,7 +414,8 @@ private struct CategoryRow: View {
     let color: Color
     let totalBytes: Int64
     let reclaimableBytes: Int64?
-    let action: () -> Void
+    let targetSection: SidebarSection
+    let store: ScanReviewStore
 
     var body: some View {
         HStack(spacing: 14) {
@@ -441,7 +448,9 @@ private struct CategoryRow: View {
                 }
             }
 
-            Button(action: action) {
+            Button {
+                store.selectedSection = targetSection
+            } label: {
                 Image(systemName: "chevron.right")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
@@ -451,7 +460,7 @@ private struct CategoryRow: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .contentShape(Rectangle())
-        .onTapGesture(perform: action)
+        .onTapGesture { store.selectedSection = targetSection }
     }
 }
 

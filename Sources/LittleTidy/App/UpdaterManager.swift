@@ -10,19 +10,24 @@
 import AppKit
 import Combine
 import Foundation
+import Observation
 import Sparkle
 
 @MainActor
-final class UpdaterManager: NSObject, ObservableObject {
+@Observable
+final class UpdaterManager: NSObject {
     static let shared = UpdaterManager()
 
-    private let controller: SPUStandardUpdaterController
+    @ObservationIgnored private let controller: SPUStandardUpdaterController
+    @ObservationIgnored private var canCheckCancellable: AnyCancellable?
 
-    @Published var canCheckForUpdates = false
+    var canCheckForUpdates = false
 
     var automaticallyChecksForUpdates: Bool {
-        get { controller.updater.automaticallyChecksForUpdates }
-        set { controller.updater.automaticallyChecksForUpdates = newValue }
+        didSet {
+            guard controller.updater.automaticallyChecksForUpdates != automaticallyChecksForUpdates else { return }
+            controller.updater.automaticallyChecksForUpdates = automaticallyChecksForUpdates
+        }
     }
 
     private override init() {
@@ -32,10 +37,13 @@ final class UpdaterManager: NSObject, ObservableObject {
             updaterDelegate: nil,
             userDriverDelegate: nil
         )
+        automaticallyChecksForUpdates = controller.updater.automaticallyChecksForUpdates
         super.init()
 
-        controller.updater.publisher(for: \.canCheckForUpdates)
-            .assign(to: &$canCheckForUpdates)
+        canCheckCancellable = controller.updater.publisher(for: \.canCheckForUpdates)
+            .sink { [weak self] value in
+                self?.canCheckForUpdates = value
+            }
     }
 
     /// Call from applicationDidFinishLaunching to begin the automatic update schedule.
