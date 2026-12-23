@@ -234,6 +234,7 @@
   ],
   "build-settings": {
     "ALWAYS_SEARCH_USER_PATHS": "NO",
+    "ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS": "YES",
     "CLANG_ANALYZER_NONNULL": "YES",
     "CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION": "YES_AGGRESSIVE",
     "CLANG_CXX_LANGUAGE_STANDARD": "gnu++14",
@@ -304,5 +305,5 @@
     "SWIFT_OPTIMIZATION_LEVEL[config=Release]": "-O",
     "SWIFT_VERSION": "6.0",
   },
-  "last-upgrade": "27.2",
+  "last-upgrade": "27.3",
 }
