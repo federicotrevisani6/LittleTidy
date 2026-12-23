@@ -109,10 +109,11 @@ When a duplicate group is discovered, LittleTidy picks one recommended file to k
 
 ### 3.3 Cache Detection (`CacheAnalyzer`)
 [`CacheAnalyzer`](file:///Users/federicotrevisani/LittleTidy/Sources/LittleTidyCore/Analyzers/CacheAnalyzer.swift) discovers regenerable cache directories:
-- Direct subfolders of `~/Library/Caches`.
+- Direct subfolders of `~/Library/Caches`, except Homebrew's. Homebrew and Xcode DerivedData belong to Developer Storage only.
 - Sandboxed application caches at `~/Library/Containers/*/Data/Library/Caches`.
 - Developer tooling caches (`.npm`, `.yarn`, `.cache/pip`, `.cache/uv`, `.cargo`, `pnpm`, `bun`, `gradle`, `conda`, `go`).
 - Excludes symlinks and maps bundle identifiers to human-readable names.
+- `TrashExecutor` rechecks every cache before removing it: a fresh open-file snapshot with nothing open inside, and Xcode closed for the caches Xcode owns. Blocked caches are reported as failed, with the reason.
 
 ### 3.4 Unused App Detection (`AppUsageAnalyzer`)
 [`AppUsageAnalyzer`](file:///Users/federicotrevisani/LittleTidy/Sources/LittleTidyCore/Analyzers/AppUsageAnalyzer.swift) traverses `/Applications` and `~/Applications`:

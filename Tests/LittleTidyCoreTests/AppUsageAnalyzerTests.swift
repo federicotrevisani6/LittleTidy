@@ -85,11 +85,19 @@ struct AppUsageAnalyzerTests {
         try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: true)
         try Data(repeating: 4, count: 1_024).write(to: preferences.appendingPathComponent("\(bundleID).plist"))
 
+        // A launch agent of another app whose ID starts with the same text.
+        let agents = library.appendingPathComponent("LaunchAgents", isDirectory: true)
+        try FileManager.default.createDirectory(at: agents, withIntermediateDirectories: true)
+        for name in [bundleID, "com.example.apple-pie", "com.example.app.other"] {
+            try Data(repeating: 5, count: 1_024).write(to: agents.appendingPathComponent("\(name).plist"))
+        }
+
         let analyzer = AppUsageAnalyzer(homeDirectory: home)
         let related = analyzer.relatedAppData(bundleIdentifier: bundleID)
+        #expect(related.filter { $0.kind == "Launch agent" }.map(\.url.lastPathComponent) == ["\(bundleID).plist"])
 
         let kinds = Set(related.map(\.kind))
-        #expect(kinds == ["Application Support", "Container", "Preferences"])
+        #expect(kinds == ["Application Support", "Container", "Preferences", "Launch agent"])
         #expect(related.allSatisfy { $0.url.path.contains(bundleID) })
         #expect(!related.contains { $0.url.path.contains("com.other.app") })
         #expect(analyzer.relatedAppData(bundleIdentifier: nil).isEmpty)

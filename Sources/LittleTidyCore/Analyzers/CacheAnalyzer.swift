@@ -76,17 +76,13 @@ public struct CacheAnalyzer {
             ))
         }
 
-        // 1. Xcode DerivedData — presented as an aggregate item in General Caches.
-        let derivedData = home.appendingPathComponent("Library/Developer/Xcode/DerivedData", isDirectory: true)
-        enqueue(
-            url: derivedData,
-            displayName: "Xcode DerivedData",
-            reason: "Xcode build intermediates and indexes. Rebuilt automatically on the next build."
-        )
+        // 1. Xcode DerivedData and Homebrew are left out on purpose: Developer
+        // Storage lists them and cleans them per project and through brew.
 
         // 2. Hierarchy 1: Per-app user caches (~/Library/Caches/*).
         let userCaches = home.appendingPathComponent("Library/Caches", isDirectory: true)
-        for child in directoryChildren(of: userCaches) {
+        for child in directoryChildren(of: userCaches)
+        where !DeepCleaningPolicy.isHomebrewManagedPath(child.path, home: home) {
             try Task.checkCancellation()
             enqueue(
                 url: child,

@@ -43,8 +43,7 @@ Not yet described below: `Sources/LittleTidyCore/SystemCare/` (`BoundedCommandRu
   - Keep strategies: `smart` (prefers non-downloads, non-hidden, shallow paths), `oldest`, `newest`, `preferNonDownloads`, `shortestPath`.
 - [`LargeFileAnalyzer.swift`](../Sources/LittleTidyCore/Analyzers/LargeFileAnalyzer.swift): Evaluates files >= threshold (default 500MB), excludes protected packages (`.photoslibrary`, `.xcodeproj`, `.vmwarevm`), assigns score based on size, age, Downloads location, and extension (`.dmg`, `.pkg`, `.mov`, etc.).
 - [`CacheAnalyzer.swift`](../Sources/LittleTidyCore/Analyzers/CacheAnalyzer.swift): Locates regenerable caches across macOS hierarchies and project workspaces:
-  - Xcode DerivedData (`~/Library/Developer/Xcode/DerivedData`).
-  - Standard user caches (`~/Library/Caches/*`).
+  - Standard user caches (`~/Library/Caches/*`), except Homebrew's. Homebrew and Xcode DerivedData are left to Developer Storage.
   - Sandboxed app caches, temp files, and logs (`~/Library/Containers/*/Data/{Library/Caches,tmp,Library/Logs}`).
   - Group Container cache subdirectories (`~/Library/Group Containers/*/{Library/Caches,Caches}`).
   - macOS framework caches (`~/Library/HTTPStorages/*/fsCachedData`, `~/Library/WebKit/*/WebsiteData/{NetworkCache,CacheStorage}`, `~/Library/Saved Application State/*.savedState`, `~/Library/Logs/*`).
@@ -66,12 +65,12 @@ Not yet described below: `Sources/LittleTidyCore/SystemCare/` (`BoundedCommandRu
 
 #### Execution (`Sources/LittleTidyCore/Execution/`)
 - [`TrashPlanBuilder.swift`](../Sources/LittleTidyCore/Execution/TrashPlanBuilder.swift): Validates that candidates are inside approved roots, are not system apps, are not symlinks, and will not wipe out an entire duplicate group.
-- [`TrashExecutor.swift`](../Sources/LittleTidyCore/Execution/TrashExecutor.swift): Executes trash plan via `FileManager.default.trashItem(at:resultingItemURL:)` (or `removeItem` if permanent deletion was requested). Returns `trashed`, `failed`, and `skipped` lists.
+- [`TrashExecutor.swift`](../Sources/LittleTidyCore/Execution/TrashExecutor.swift): Executes trash plan via `FileManager.default.trashItem(at:resultingItemURL:)` (or `removeItem` if permanent deletion was requested). Caches need a fresh open-file snapshot with nothing open inside, and Xcode closed when Xcode owns them. Returns `trashed`, `failed`, and `skipped` lists.
 - [`DeveloperStorageCleanupExecutor.swift`](../Sources/LittleTidyCore/Execution/DeveloperStorageCleanupExecutor.swift): Actor executing developer storage deletions:
   - Applies each item's `xcodeActivityRule` before acting on it: `requiresXcodeQuit` items are skipped while Xcode runs; `openFileCheck` items need a fresh open-file snapshot with nothing open inside them (the Xcode lock guard).
   - Handles `.trash` mechanism items.
-  - Handles `.simctl` device deletions (re-verifying device state is not `Booted`).
-  - Handles `.xcodeManaged` runtime deletions (re-verifying no dependent booted simulators).
+  - Handles `.simctl` device deletions (re-verifying the device is `Shutdown`).
+  - Handles `.xcodeManaged` runtime deletions (re-verifying every dependent simulator is `Shutdown`).
 - [`DeveloperToolActivityChecker.swift`](../Sources/LittleTidyCore/Execution/DeveloperToolActivityChecker.swift): Runs `/usr/bin/pgrep -x Xcode`. Fails closed (returns `true` if process check errors).
 - [`DeveloperToolCommandClient.swift`](../Sources/LittleTidyCore/Execution/DeveloperToolCommandClient.swift): Actor wrapping `Process` execution with standard pipes, termination status, and cancellation handling.
 - [`SimulatorInventoryParser.swift`](../Sources/LittleTidyCore/Execution/SimulatorInventoryParser.swift): Robust JSON parser for `simctl list --json` and `simctl runtime list --json`.

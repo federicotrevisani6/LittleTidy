@@ -4,22 +4,24 @@ import Testing
 
 @Suite("Cache analyzer")
 struct CacheAnalyzerTests {
-    @Test("reports app caches, DerivedData, and dev tool caches above the minimum size")
+    @Test("reports app and dev tool caches, and leaves DerivedData and Homebrew to Developer Storage")
     func findsCaches() throws {
         let home = try TemporaryDirectory().url
 
         let safariCache = home.appendingPathComponent("Library/Caches/com.apple.Safari", isDirectory: true)
         let derivedData = home.appendingPathComponent("Library/Developer/Xcode/DerivedData", isDirectory: true)
+        let homebrew = home.appendingPathComponent("Library/Caches/Homebrew", isDirectory: true)
         let npmCache = home.appendingPathComponent(".npm/_cacache", isDirectory: true)
         let cargoCache = home.appendingPathComponent(".cargo/registry/cache", isDirectory: true)
         let uvCache = home.appendingPathComponent(".cache/uv", isDirectory: true)
         let tinyCache = home.appendingPathComponent("Library/Caches/com.example.tiny", isDirectory: true)
-        for directory in [safariCache, derivedData, npmCache, cargoCache, uvCache, tinyCache] {
+        for directory in [safariCache, derivedData, homebrew, npmCache, cargoCache, uvCache, tinyCache] {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         }
 
         try Data(repeating: 1, count: 2_000_000).write(to: safariCache.appendingPathComponent("blob.bin"))
         try Data(repeating: 2, count: 3_000_000).write(to: derivedData.appendingPathComponent("build.o"))
+        try Data(repeating: 2, count: 3_000_000).write(to: homebrew.appendingPathComponent("bottle.tar.gz"))
         try Data(repeating: 3, count: 1_500_000).write(to: npmCache.appendingPathComponent("pkg.tgz"))
         try Data(repeating: 4, count: 2_500_000).write(to: cargoCache.appendingPathComponent("cargo.bin"))
         try Data(repeating: 5, count: 1_200_000).write(to: uvCache.appendingPathComponent("uv.bin"))
@@ -28,14 +30,42 @@ struct CacheAnalyzerTests {
         let candidates = try CacheAnalyzer(homeDirectory: home).findCaches(minimumSize: 1_000_000)
 
         // Sorted largest first; tiny cache below the threshold is excluded.
-        #expect(candidates.count == 5)
-        #expect(candidates.first?.displayName == "Xcode DerivedData")
+        #expect(candidates.count == 4)
+        #expect(candidates.first?.displayName == "Cargo registry cache")
         #expect(candidates.contains { $0.displayName == "Safari" })
         #expect(candidates.contains { $0.displayName == "npm cache" })
         #expect(candidates.contains { $0.displayName == "Cargo registry cache" })
         #expect(candidates.contains { $0.displayName == "uv cache" })
         #expect(!candidates.contains { $0.url == tinyCache })
         #expect(candidates.allSatisfy { $0.sizeBytes >= 1_000_000 })
+    }
+
+    @Test("cache cleanup keeps caches that are open, unverifiable, Xcode-owned while Xcode runs, or managed by Homebrew")
+    func cacheCleanupGuards() async throws {
+        let home = try TemporaryDirectory().url
+        let caches = home.appendingPathComponent("Library/Caches", isDirectory: true)
+        let idle = caches.appendingPathComponent("com.example.idle", isDirectory: true)
+        let busy = caches.appendingPathComponent("com.example.busy", isDirectory: true)
+        let xcode = caches.appendingPathComponent("com.apple.dt.Xcode", isDirectory: true)
+        let homebrew = caches.appendingPathComponent("Homebrew", isDirectory: true)
+        let all = [idle, busy, xcode, homebrew]
+        for directory in all {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: directory.appendingPathComponent("data"))
+        }
+        let plan = TrashPlan(items: all.map { TrashPlanItem(sourceURL: $0, bytes: 1, category: .cache, reason: "test") })
+
+        let unverified = await TrashExecutor(activityChecker: CacheActivity(snapshot: nil), home: home)
+            .execute(plan, deletionMode: .permanentDelete)
+        #expect(unverified.trashed.isEmpty)
+        #expect(unverified.failed.count == all.count)
+
+        let snapshot = OpenFileSnapshot(paths: [busy.appendingPathComponent("data").path])
+        let result = await TrashExecutor(activityChecker: CacheActivity(snapshot: snapshot), home: home)
+            .execute(plan, deletionMode: .permanentDelete)
+        #expect(result.trashed.map(\.sourceURL) == [idle])
+        #expect(result.failed.map(\.url) == [busy, xcode, homebrew])
+        #expect(all.map { FileManager.default.fileExists(atPath: $0.path) } == [false, true, true, true])
     }
 
     @Test("finds sandbox caches without offering app documents or Maven artifacts")
@@ -189,4 +219,11 @@ struct CacheAnalyzerTests {
         #expect(!foundPaths.contains(unverifiedTarget.standardizedFileURL.path))
         #expect(!foundPaths.contains(unverifiedLibrary.standardizedFileURL.path))
     }
+}
+
+private struct CacheActivity: DeveloperToolActivityChecking {
+    let snapshot: OpenFileSnapshot?
+
+    func isXcodeRunning() async -> Bool { true }
+    func openFileSnapshot() async -> OpenFileSnapshot? { snapshot }
 }

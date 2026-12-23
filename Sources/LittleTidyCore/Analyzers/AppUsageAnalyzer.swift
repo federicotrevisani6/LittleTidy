@@ -142,17 +142,9 @@ public struct AppUsageAnalyzer {
         append(library.appendingPathComponent("Preferences/\(bundleID).plist"), kind: "Preferences")
         append(library.appendingPathComponent("Saved Application State/\(bundleID).savedState", isDirectory: true), kind: "Saved state")
 
-        // Launch agents are prefixed by the bundle identifier.
-        let launchAgents = library.appendingPathComponent("LaunchAgents", isDirectory: true)
-        if let entries = try? fileManager.contentsOfDirectory(
-            at: launchAgents,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        ) {
-            for entry in entries where entry.pathExtension == "plist" && entry.lastPathComponent.hasPrefix(bundleID) {
-                append(entry, kind: "Launch agent")
-            }
-        }
+        // Helpers can use longer names, but so can another app: "com.acme.app"
+        // must not claim "com.acme.apple-pie.plist".
+        append(library.appendingPathComponent("LaunchAgents/\(bundleID).plist"), kind: "Launch agent")
 
         return results
     }

@@ -274,7 +274,9 @@ public actor DeveloperStorageCleanupExecutor {
 
     /// Fail-closed Xcode guard. Items Xcode owns are blocked while it runs,
     /// except per-project build data and Simulator devices that no process
-    /// has open. If the open-file snapshot fails, the item stays blocked.
+    /// has open. Those need the open-file snapshot even when Xcode is closed:
+    /// `xcodebuild` and other tools use the same data. If the snapshot fails,
+    /// the item stays blocked.
     private func xcodeBlockingReason(for item: DeveloperStorageItem) async -> String? {
         switch item.xcodeActivityRule {
         case .independent:
@@ -283,9 +285,8 @@ public actor DeveloperStorageCleanupExecutor {
             guard await activityChecker.isXcodeRunning() else { return nil }
             return "Quit Xcode before cleaning this item. No data was removed for this item."
         case .openFileCheck:
-            guard await activityChecker.isXcodeRunning() else { return nil }
             guard let snapshot = await activityChecker.openFileSnapshot() else {
-                return "Xcode is open and LittleTidy could not verify that this item is unused. Quit Xcode to clean it. No data was removed for this item."
+                return "LittleTidy could not check for open files, so it cannot confirm that this item is unused. Try again. No data was removed for this item."
             }
             if let url = item.url, snapshot.containsPath(within: url) {
                 if let processSummary = formatBlockingProcesses(snapshot.processes(within: url)) {
@@ -393,7 +394,7 @@ public actor DeveloperStorageCleanupExecutor {
             guard let currentDevice = inventory.devices.first(where: { $0.udid == udid }) else {
                 return result(item, status: .skipped, message: "The simulator device no longer exists.")
             }
-            guard currentDevice.state.localizedCaseInsensitiveCompare("Booted") != .orderedSame else {
+            guard currentDevice.isShutdown else {
                 return result(item, status: .skipped, message: "The simulator state changed and is no longer safe to remove.")
             }
             // Xcode can boot any clone of the testing set during a run, so a
@@ -438,8 +439,8 @@ public actor DeveloperStorageCleanupExecutor {
             )
             let devices = try SimulatorInventoryParser().parse(devicesResult.standardOutput).devices
             let dependentDevices = devices.filter { $0.runtimeIdentifier == diskImage.runtimeIdentifier }
-            guard !dependentDevices.contains(where: { $0.state.localizedCaseInsensitiveCompare("Booted") == .orderedSame }) else {
-                return result(item, status: .skipped, message: "A simulator using this runtime is currently booted.")
+            guard dependentDevices.allSatisfy(\.isShutdown) else {
+                return result(item, status: .skipped, message: "A simulator using this runtime is not shut down.")
             }
 
             _ = try await commandRunner.run(

@@ -508,7 +508,7 @@ final class ScanReviewStore {
             guard let self else { return }
             let trashExecutor = self.trashExecutor
             let result = await Task.detached(priority: .userInitiated) {
-                trashExecutor.execute(plan)
+                await trashExecutor.execute(plan)
             }.value
 
             self.isCleaning = false
@@ -1009,7 +1009,7 @@ final class ScanReviewStore {
             let scopedAccess = SecurityScopedFolderAccess(urls: self.approvedCleanupRoots())
             let result = await Task.detached(priority: .userInitiated) {
                 _ = scopedAccess
-                return trashExecutor.execute(plan, deletionMode: mode)
+                return await trashExecutor.execute(plan, deletionMode: mode)
             }.value
 
             let trashedSourcePaths = Set(result.trashed.map { $0.sourceURL.standardizedFileURL.path })
@@ -1025,28 +1025,6 @@ final class ScanReviewStore {
             self.manualReviewConfirmed = false
             self.recordCleanupHistory(from: newReportItems)
             self.selectedSection = .cleanupPlan
-        }
-    }
-
-    func forceDeleteDirectly(urls: [URL]) {
-        guard !urls.isEmpty else { return }
-        isCleaning = true
-        cleanupResultMessage = nil
-
-        Task { [weak self] in
-            guard let self else { return }
-            let trashExecutor = self.trashExecutor
-            let result = await Task.detached(priority: .userInitiated) {
-                trashExecutor.forceDelete(urls: urls)
-            }.value
-
-            let deletedPaths = Set(result.trashed.map { $0.sourceURL.standardizedFileURL.path })
-            self.items = self.items.compactMap { self.itemAfterCleanup($0, trashedSourcePaths: deletedPaths) }
-            self.isCleaning = false
-            self.cleanupErrorMessage = result.failed.isEmpty ? nil : "\(result.failed.count) items could not be permanently deleted."
-            self.cleanupResultMessage = "Permanently deleted \(result.trashed.count) items (\(result.skipped.count) skipped)."
-            self.statusMessage = "Force delete complete"
-            self.refreshDeveloperStorage()
         }
     }
 

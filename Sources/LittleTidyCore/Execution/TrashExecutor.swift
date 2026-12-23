@@ -24,12 +24,24 @@ public struct TrashedItem: Sendable, Equatable {
 
 public final class TrashExecutor: @unchecked Sendable {
     private let fileManager: FileManager
+    private let activityChecker: any DeveloperToolActivityChecking
+    private let home: URL
 
-    public init(fileManager: FileManager = .default) {
+    public init(
+        fileManager: FileManager = .default,
+        activityChecker: any DeveloperToolActivityChecking = DeveloperToolActivityChecker(),
+        home: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) {
         self.fileManager = fileManager
+        self.activityChecker = activityChecker
+        self.home = home
     }
 
-    public func execute(_ plan: TrashPlan, deletionMode: DeletionMode = .moveToTrash) -> TrashExecutionResult {
+    /// Caches belong to apps and tools that may be running, so each one passes
+    /// `cacheBlockingReason` first. Without an open-file snapshot no cache is removed.
+    public func execute(_ plan: TrashPlan, deletionMode: DeletionMode = .moveToTrash) async -> TrashExecutionResult {
+        let hasCaches = plan.items.contains { $0.category == .cache }
+        let snapshot = hasCaches ? await activityChecker.openFileSnapshot() : nil
         var trashed: [TrashedItem] = []
         var failed: [(url: URL, error: Error)] = []
         var skipped: [URL] = []
@@ -37,6 +49,13 @@ public final class TrashExecutor: @unchecked Sendable {
         for item in plan.items {
             guard fileManager.fileExists(atPath: item.sourceURL.path) else {
                 skipped.append(item.sourceURL)
+                continue
+            }
+
+            if item.category == .cache, let reason = await cacheBlockingReason(for: item.sourceURL, snapshot: snapshot) {
+                failed.append((item.sourceURL, CocoaError(.fileWriteNoPermission, userInfo: [
+                    NSLocalizedDescriptionKey: reason
+                ])))
                 continue
             }
 
@@ -67,32 +86,24 @@ public final class TrashExecutor: @unchecked Sendable {
         return TrashExecutionResult(trashed: trashed, failed: failed, skipped: skipped)
     }
 
-    public func forceDelete(urls: [URL]) -> TrashExecutionResult {
-        var deleted: [TrashedItem] = []
-        var failed: [(url: URL, error: Error)] = []
-        var skipped: [URL] = []
-
-        for url in urls {
-            guard fileManager.fileExists(atPath: url.path) else {
-                skipped.append(url)
-                continue
-            }
-            let obstacles = DeletionPreflight.obstacles(at: url)
-            guard obstacles.isEmpty else {
-                // Refuse up front rather than delete part of the item.
-                failed.append((url, CocoaError(.fileWriteNoPermission, userInfo: [
-                    NSLocalizedDescriptionKey: "\(url.lastPathComponent) was not deleted: \(obstacles.explanation), which only an administrator can delete."
-                ])))
-                continue
-            }
-            do {
-                try fileManager.removeItem(at: url)
-                deleted.append(TrashedItem(sourceURL: url, trashURL: url))
-            } catch {
-                failed.append((url, error))
-            }
+    private func cacheBlockingReason(for url: URL, snapshot: OpenFileSnapshot?) async -> String? {
+        let path = url.path
+        if DeepCleaningPolicy.isHomebrewManagedPath(path, home: home) {
+            return "Homebrew manages this cache. Clean it from Developer Storage, which uses brew cleanup."
         }
-
-        return TrashExecutionResult(trashed: deleted, failed: failed, skipped: skipped)
+        if DeepCleaningPolicy.isCoreDevicePath(path) || DeepCleaningPolicy.protectedContents(of: path, home: home) != nil {
+            return "This folder contains data LittleTidy protects."
+        }
+        if DeepCleaningPolicy.requiresXcodeQuit(path, home: home), await activityChecker.isXcodeRunning() {
+            return "Quit Xcode before cleaning this item."
+        }
+        guard let snapshot else {
+            return "LittleTidy could not check for open files, so it cannot confirm nothing is using this cache."
+        }
+        guard snapshot.containsPath(within: url) else { return nil }
+        let processes = snapshot.processes(within: url)
+        return processes.isEmpty
+            ? "An app has files open inside this cache. Quit it and try again."
+            : "In use by \(DeepCleaningPolicy.formatBlockingProcesses(processes)). Quit it and try again."
     }
 }

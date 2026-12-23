@@ -221,6 +221,60 @@ struct DeveloperStorageReclaimTests {
         #expect(!snapshot.containsPath(within: URL(fileURLWithPath: "/Users/me/DD/App")))
     }
 
+    @Test("open files under /private/tmp are found from either spelling of the path")
+    func matchesPrivateAliases() {
+        let snapshot = OpenFileSnapshot(lsofOutput: Data("p1\ncnode\nn/private/tmp/build/a.o\nn/private/var/folders/x/C/db\n".utf8))
+
+        for path in ["/tmp/build", "/private/tmp/build", "/var/folders/x", "/private/var/folders/x"] {
+            #expect(snapshot.containsPath(within: URL(fileURLWithPath: path)), "\(path)")
+            #expect(snapshot.processes(within: URL(fileURLWithPath: path)).map(\.command) == ["node"], "\(path)")
+        }
+        #expect(!snapshot.containsPath(within: URL(fileURLWithPath: "/tmp/buil")))
+    }
+
+    @Test("accented and escaped names in lsof output match the real folder")
+    func matchesEscapedNames() {
+        let snapshot = OpenFileSnapshot(lsofOutput: Data(#"""
+        p1
+        n/Users/me/Perche\xcc\x81/a.txt
+        n/Users/me/back\\slash/b.txt
+        """#.utf8))
+
+        #expect(snapshot.containsPath(within: URL(fileURLWithPath: "/Users/me/Perch\u{E9}")))
+        #expect(snapshot.containsPath(within: URL(fileURLWithPath: "/Users/me/Perche\u{301}")))
+        #expect(snapshot.containsPath(within: URL(fileURLWithPath: "/Users/me/back\\slash")))
+        #expect(!snapshot.containsPath(within: URL(fileURLWithPath: "/Users/me/Perche")))
+    }
+
+    @Test("a real open file in an accented folder is seen by the live lsof snapshot")
+    func liveSnapshotSeesAccentedFolder() async throws {
+        let folder = try TemporaryDirectory().url.appendingPathComponent("Perch\u{E9}", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("open.txt")
+        try Data("x".utf8).write(to: file)
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+
+        let snapshot = try #require(await DeveloperToolActivityChecker().openFileSnapshot())
+        #expect(snapshot.containsPath(within: folder))
+    }
+
+    @Test("with Xcode closed, build data still needs a snapshot with nothing open inside")
+    func closedXcodeStillChecksOpenFiles() async throws {
+        let project = try TemporaryDirectory().url.appendingPathComponent("Project-abc", isDirectory: true)
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        let item = trashItem(category: .derivedData, url: project, decision: DeveloperStoragePolicy().decision(for: .derivedData))
+
+        for snapshot in [nil, OpenFileSnapshot(paths: [project.appendingPathComponent("build.db").path])] {
+            let result = await DeveloperStorageCleanupExecutor(
+                activityChecker: StubActivityChecker(isRunning: false, snapshot: snapshot),
+                freeSpace: { nil }
+            ).execute(items: [item])
+            #expect(result.items.first?.status == .skipped)
+            #expect(FileManager.default.fileExists(atPath: project.path))
+        }
+    }
+
     // MARK: Snapshots and DerivedData names
 
     @Test("local snapshot parser reads Time Machine names in local time and ignores other lines")
@@ -758,7 +812,7 @@ private actor ScriptedRunner: DeveloperToolCommandRunning {
 
 private struct StubActivityChecker: DeveloperToolActivityChecking {
     let isRunning: Bool
-    var snapshot: OpenFileSnapshot?
+    var snapshot: OpenFileSnapshot? = OpenFileSnapshot(paths: ["/unrelated"])
     var xcodebuildRunning = false
 
     func isXcodeRunning() async -> Bool { isRunning }

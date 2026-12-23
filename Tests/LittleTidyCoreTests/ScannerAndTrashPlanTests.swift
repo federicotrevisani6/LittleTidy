@@ -148,13 +148,13 @@ struct ScannerAndTrashPlanTests {
     }
 
     @Test("trash executor skips files that no longer exist")
-    func trashExecutorSkipsMissingFiles() {
+    func trashExecutorSkipsMissingFiles() async {
         let missing = URL(fileURLWithPath: "/tmp/LittleTidyCoreTests-\(UUID().uuidString)-missing")
         let plan = TrashPlan(items: [
             TrashPlanItem(sourceURL: missing, bytes: 10, category: .largeFile, reason: "test")
         ])
 
-        let result = TrashExecutor().execute(plan)
+        let result = await TrashExecutor().execute(plan)
 
         #expect(result.trashed.isEmpty)
         #expect(result.failed.isEmpty)
@@ -162,7 +162,7 @@ struct ScannerAndTrashPlanTests {
     }
 
     @Test("trash executor reports source and trash URLs for moved files")
-    func trashExecutorReportsSourceAndTrashURLs() throws {
+    func trashExecutorReportsSourceAndTrashURLs() async throws {
         let directory = try TemporaryDirectory()
         let file = directory.url.appendingPathComponent("trash-me.txt")
         try "trash me".write(to: file, atomically: true, encoding: .utf8)
@@ -170,7 +170,7 @@ struct ScannerAndTrashPlanTests {
             TrashPlanItem(sourceURL: file, bytes: 8, category: .largeFile, reason: "test")
         ])
 
-        let result = TrashExecutor().execute(plan)
+        let result = await TrashExecutor().execute(plan)
 
         #expect(result.failed.isEmpty)
         #expect(result.skipped.isEmpty)
@@ -181,7 +181,7 @@ struct ScannerAndTrashPlanTests {
     }
 
     @Test("trash executor supports permanent deletion mode skipping trash")
-    func trashExecutorSupportsPermanentDeletion() throws {
+    func trashExecutorSupportsPermanentDeletion() async throws {
         let directory = try TemporaryDirectory()
         let file = directory.url.appendingPathComponent("permanent-delete.txt")
         try "force delete me".write(to: file, atomically: true, encoding: .utf8)
@@ -189,30 +189,13 @@ struct ScannerAndTrashPlanTests {
             TrashPlanItem(sourceURL: file, bytes: 15, category: .largeFile, reason: "test")
         ])
 
-        let result = TrashExecutor().execute(plan, deletionMode: .permanentDelete)
+        let result = await TrashExecutor().execute(plan, deletionMode: .permanentDelete)
 
         #expect(result.failed.isEmpty)
         #expect(result.skipped.isEmpty)
         #expect(result.trashed.count == 1)
         #expect(result.trashed.first?.sourceURL == file)
         #expect(!FileManager.default.fileExists(atPath: file.path))
-    }
-
-    @Test("trash executor forceDelete directly erases files")
-    func trashExecutorForceDelete() throws {
-        let directory = try TemporaryDirectory()
-        let first = directory.url.appendingPathComponent("direct1.txt")
-        let second = directory.url.appendingPathComponent("direct2.txt")
-        try "direct 1".write(to: first, atomically: true, encoding: .utf8)
-        try "direct 2".write(to: second, atomically: true, encoding: .utf8)
-
-        let result = TrashExecutor().forceDelete(urls: [first, second])
-
-        #expect(result.failed.isEmpty)
-        #expect(result.skipped.isEmpty)
-        #expect(result.trashed.count == 2)
-        #expect(!FileManager.default.fileExists(atPath: first.path))
-        #expect(!FileManager.default.fileExists(atPath: second.path))
     }
 
     @Test("FullDiskAccess probe executes safely and returns boolean state")
