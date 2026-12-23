@@ -137,7 +137,9 @@ final class ScanReviewStore {
     var showPermissionGuide = false
 
     @ObservationIgnored private var scanTask: Task<Void, Never>?
-    @ObservationIgnored private var analysisTask: Task<CleanupAnalysisResult, Error>?
+    /// Bumped on every start and cancel. A scan that is no longer the current
+    /// one must not touch the state of the scan that replaced it.
+    @ObservationIgnored private var scanGeneration = 0
     @ObservationIgnored private var developerStorageTask: Task<Void, Never>?
     /// Lets a cancelled developer scan know a newer one has taken over, so it
     /// does not mark the scan as finished while the new one is still running.
@@ -205,7 +207,6 @@ final class ScanReviewStore {
 
     deinit {
         scanTask?.cancel()
-        analysisTask?.cancel()
         developerStorageTask?.cancel()
         trashWatcher.stop()
     }
@@ -649,60 +650,28 @@ final class ScanReviewStore {
         }
     }
 
-    func visibleSelectedBytes(from items: [ReviewItem]) -> Int64 {
-        visibleReviewItems(from: items).reduce(Int64(0)) { total, item in
+    func selectedBytes(in items: [ReviewItem]) -> Int64 {
+        items.reduce(Int64(0)) { total, item in
             total + selectedBytesForItem(item)
         }
     }
 
-    func visibleSelectedCount(from items: [ReviewItem]) -> Int {
-        visibleReviewItems(from: items).count(where: isItemSelected)
+    func selectedCount(in items: [ReviewItem]) -> Int {
+        items.count(where: isItemSelected)
     }
 
-    var cleanupPlanValidation: CleanupPlanValidation {
-        if isScanning {
-            return CleanupPlanValidation(
-                state: .blocked,
-                title: "Scan in progress",
-                detail: "Wait for the current scan to finish before building a cleanup plan.",
-                warnings: []
-            )
-        }
-
-        if isCleaning {
-            return CleanupPlanValidation(
-                state: .blocked,
-                title: "Cleanup in progress",
-                detail: "Wait for the current cleanup operation to finish.",
-                warnings: []
-            )
-        }
-
-        guard !selectedItems.isEmpty else {
-            return CleanupPlanValidation(
-                state: .noSelection,
-                title: "No items selected",
-                detail: "Select duplicates, large files, or unused apps to build a cleanup plan.",
-                warnings: []
-            )
-        }
-
-        do {
-            let plan = try buildCleanupPlan()
-            return CleanupPlanValidation(
-                state: .ready,
-                title: "Plan ready",
-                detail: "\(plan.items.count) files & folders can be moved to Trash.",
-                warnings: cleanupPlanWarnings()
-            )
-        } catch {
-            return CleanupPlanValidation(
-                state: .blocked,
-                title: "Plan blocked",
-                detail: Self.describe(error),
-                warnings: cleanupPlanWarnings()
-            )
-        }
+    /// What the Cleanup Plan needs to know, read from memory only. Checking it
+    /// against the disk is `CleanupPlanRequest.validate()`, off the main thread.
+    var cleanupPlanRequest: CleanupPlanRequest {
+        let selected = isScanning || isCleaning ? [] : selectedItems
+        return CleanupPlanRequest(
+            isScanning: isScanning,
+            isCleaning: isCleaning,
+            urls: selected.flatMap { selectedPlannedURLs(for: $0) },
+            approvedRoots: selected.isEmpty ? [] : approvedCleanupRootCandidates(),
+            hasSelection: !selected.isEmpty,
+            warnings: cleanupPlanWarnings(for: selected)
+        )
     }
 
     var hasPermissionWarnings: Bool {
@@ -959,7 +928,7 @@ final class ScanReviewStore {
             cleanupErrorMessage = nil
             return plan
         } catch {
-            cleanupErrorMessage = Self.describe(error)
+            cleanupErrorMessage = CleanupPlanRequest.describe(error)
             return nil
         }
     }
@@ -1101,6 +1070,10 @@ final class ScanReviewStore {
     }
 
     private func approvedCleanupRoots() -> [URL] {
+        CleanupPlanRequest.uniqueRoots(approvedCleanupRootCandidates())
+    }
+
+    private func approvedCleanupRootCandidates() -> [URL] {
         // Cache candidates live in well-known locations outside the user-selected
         // scan roots (e.g. ~/Library/Caches), so approve their parent directories
         // to satisfy the trash plan's containment check.
@@ -1116,13 +1089,7 @@ final class ScanReviewStore {
             .flatMap { $0.relatedData }
             .map { $0.url.deletingLastPathComponent() }
 
-        return Array(
-            Dictionary(
-                grouping: scanRoots + appRoots + cacheRoots + relatedDataRoots,
-                by: { $0.standardizedFileURL.path }
-            )
-            .compactMap { $0.value.first }
-        )
+        return Array(Set(scanRoots + appRoots + cacheRoots + relatedDataRoots)).sorted { $0.path < $1.path }
     }
 
     private func isItemSelected(_ item: ReviewItem) -> Bool {
@@ -1420,8 +1387,7 @@ final class ScanReviewStore {
         if isScanning {
             scanTask?.cancel()
             scanTask = nil
-            analysisTask?.cancel()
-            analysisTask = nil
+            scanGeneration += 1
             isScanning = false
             progress = 0
             scanPhase = "Cancelled"
@@ -1463,13 +1429,15 @@ final class ScanReviewStore {
         scanDidFail = false
         statusMessage = "Scanning approved folders"
 
+        scanGeneration += 1
+        let generation = scanGeneration
         scanTask = Task { [weak self] in
             guard let self else { return }
 
             do {
                 // Run file enumeration off the MainActor so indexing tens of thousands of files
                 // never stalls the UI with per-file actor hops.
-                let scanOutput = try await Task.detached(priority: .userInitiated) {
+                let indexing = Task.detached(priority: .userInitiated) {
                     let scanner = FileInventoryScanner()
                     let scopedAccess = SecurityScopedFolderAccess(urls: roots + appRoots)
                     defer { _ = scopedAccess }
@@ -1485,16 +1453,18 @@ final class ScanReviewStore {
                         switch event {
                         case .started:
                             await MainActor.run { [weak self] in
-                                self?.scanPhase = "Indexing files"
-                                self?.statusMessage = "Indexing files"
+                                guard let self, self.scanGeneration == generation else { return }
+                                self.scanPhase = "Indexing files"
+                                self.statusMessage = "Indexing files"
                             }
                         case .rootStarted(let url, let index, let total):
                             await MainActor.run { [weak self] in
-                                self?.scanPhase = "Indexing files"
-                                self?.currentScanLocation = url.path(percentEncoded: false)
-                                self?.currentRootIndex = index
-                                self?.rootCount = total
-                                self?.progress = 0
+                                guard let self, self.scanGeneration == generation else { return }
+                                self.scanPhase = "Indexing files"
+                                self.currentScanLocation = url.path(percentEncoded: false)
+                                self.currentRootIndex = index
+                                self.rootCount = total
+                                self.progress = 0
                             }
                         case .indexedFile(let record):
                             records.append(record)
@@ -1511,7 +1481,8 @@ final class ScanReviewStore {
                             if now.timeIntervalSince(lastProgressUpdate) >= 0.15 {
                                 lastProgressUpdate = now
                                 await MainActor.run { [weak self] in
-                                    self?.applyScanProgress(progress)
+                                    guard let self, self.scanGeneration == generation else { return }
+                                    self.applyScanProgress(progress)
                                 }
                             }
                         case .completed(let completedSummary):
@@ -1520,7 +1491,13 @@ final class ScanReviewStore {
                     }
 
                     return (records: records, summary: summary, issues: issues)
-                }.value
+                }
+                // Detached work does not inherit cancellation, so pass it on.
+                let scanOutput = try await withTaskCancellationHandler {
+                    try await indexing.value
+                } onCancel: {
+                    indexing.cancel()
+                }
 
                 try Task.checkCancellation()
 
@@ -1536,12 +1513,15 @@ final class ScanReviewStore {
                 self.refreshPermissionReadiness()
 
                 let records = scanOutput.records
-                let analysisTask = Task.detached(priority: .userInitiated) {
+                let analysis = Task.detached(priority: .userInitiated) {
                     try await CleanupAnalysis().analyze(files: records, options: options, appRoots: appRoots, scanRoots: roots)
                 }
-                self.analysisTask = analysisTask
-                let result = try await analysisTask.value
-                self.analysisTask = nil
+                let result = try await withTaskCancellationHandler {
+                    try await analysis.value
+                } onCancel: {
+                    analysis.cancel()
+                }
+                try Task.checkCancellation()
 
                 self.items = Self.reviewItems(from: result)
                 self.preselectSafeItems()
@@ -1555,12 +1535,14 @@ final class ScanReviewStore {
                 self.statusMessage = "Scan complete"
                 self.applyVisualQASectionIfNeeded()
             } catch is CancellationError {
+                guard self.scanGeneration == generation else { return }
                 self.progress = 0
                 self.scanPhase = "Cancelled"
                 self.currentScanLocation = nil
                 self.isScanning = false
                 self.statusMessage = "Scan cancelled"
             } catch {
+                guard self.scanGeneration == generation else { return }
                 self.progress = 0
                 self.scanPhase = "Failed"
                 self.currentScanLocation = nil
@@ -1585,7 +1567,7 @@ final class ScanReviewStore {
         progress = 0
     }
 
-    private func cleanupPlanWarnings() -> [String] {
+    private func cleanupPlanWarnings(for selectedItems: [ReviewItem]) -> [String] {
         var warnings: [String] = []
 
         if selectedItems.contains(where: { !$0.duplicateCopies.isEmpty }) {
@@ -1602,14 +1584,6 @@ final class ScanReviewStore {
 
         if selectedItems.contains(where: { $0.category == .cache }) {
             warnings.append("Caches are regenerable, but review cache-heavy selections before moving them to Trash.")
-        }
-
-        let missingCount = selectedItems
-            .flatMap { selectedPlannedURLs(for: $0) }
-            .count { !FileManager.default.fileExists(atPath: $0.path) }
-
-        if missingCount > 0 {
-            warnings.append("\(missingCount) selected entries are already missing and will be skipped.")
         }
 
         return warnings
@@ -2150,24 +2124,4 @@ final class ScanReviewStore {
             return true
         }
     }
-
-    private static func describe(_ error: Error) -> String {
-        guard let error = error as? TrashPlanError else {
-            return error.localizedDescription
-        }
-
-        switch error {
-        case .emptyPlan:
-            return "Select at least one item before cleaning."
-        case .outsideApprovedRoots(let url):
-            return "Blocked: \(url.lastPathComponent) is outside approved scan roots."
-        case .duplicateGroupWouldRemoveAllCopies:
-            return "Blocked: duplicate cleanup cannot remove every copy."
-        case .systemAppBlocked(let url):
-            return "Blocked: \(url.lastPathComponent) is a system app."
-        case .symbolicLinkBlocked(let url):
-            return "Blocked: \(url.lastPathComponent) is a symbolic link."
-        }
-    }
-
 }

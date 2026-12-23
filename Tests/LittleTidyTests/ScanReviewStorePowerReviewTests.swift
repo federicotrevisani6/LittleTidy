@@ -191,13 +191,92 @@ struct ScanReviewStorePowerReviewTests {
         #expect(preferences.load().deletionMode == .permanentDelete)
     }
 
-    private func makeStore(items: [ReviewItem]) -> ScanReviewStore {
+    @Test(.timeLimit(.minutes(1)))
+    func restartingAfterCancelLetsOnlyTheNewScanReport() async throws {
+        let root = try makeFolder(named: "Scan", files: 400)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = makeStore(items: [], scanRoots: [root])
+        store.includeCaches = false
+
+        store.startOrCancelScan()
+        try await Task.sleep(for: .milliseconds(5))
+        store.startOrCancelScan()
+        #expect(store.scanPhase == "Cancelled")
+        store.startOrCancelScan()
+
+        // The old scan ending must not mark the new one as cancelled.
+        while store.isScanning {
+            #expect(store.scanPhase != "Cancelled")
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        #expect(store.hasCompletedScan)
+        #expect(store.scanPhase == "Complete")
+        #expect(store.scannedFiles == 400)
+    }
+
+    @Test
+    func cleanupPlanCheckReportsMissingFilesAndFilesOutsideApprovedFolders() async throws {
+        let root = try makeFolder(named: "Plan", files: 1)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let present = reviewItem(title: "Present", category: .largeFile, confidence: .high, plannedURL: root.appendingPathComponent("0.txt").path)
+        let missing = reviewItem(title: "Missing", category: .largeFile, confidence: .high, plannedURL: root.appendingPathComponent("gone.txt").path)
+        let outside = reviewItem(title: "Outside", category: .largeFile, confidence: .high, plannedURL: "/Users/Shared/outside.txt")
+        let store = makeStore(items: [present, missing, outside], scanRoots: [root])
+
+        #expect(store.cleanupPlanRequest.immediateValidation?.state == .noSelection)
+
+        store.setSelection(for: present, isSelected: true)
+        store.setSelection(for: missing, isSelected: true)
+        let request = store.cleanupPlanRequest
+        #expect(request.immediateValidation == nil)
+        #expect(request == store.cleanupPlanRequest)
+        let ready = try #require(await request.validate())
+        #expect(ready.state == .ready)
+        #expect(ready.warnings.contains { $0.hasPrefix("1 selected entries are already missing") })
+
+        store.setSelection(for: outside, isSelected: true)
+        #expect(store.cleanupPlanRequest != request)
+        #expect(await store.cleanupPlanRequest.validate()?.state == .blocked)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func openingAFolderDuringAMeasurementKeepsTheNewOneRunning() async throws {
+        let first = try makeFolder(named: "First", files: 200)
+        let second = try makeFolder(named: "Second", files: 200)
+        defer { for url in [first, second] { try? FileManager.default.removeItem(at: url) } }
+        let controller = StorageMapController()
+
+        controller.mapDirectory(first, asNewRoot: true)
+        try await Task.sleep(for: .milliseconds(5))
+        controller.mapDirectory(second, asNewRoot: true)
+        #expect(controller.isMeasuringLive)
+
+        while controller.isMeasuringLive {
+            #expect(controller.liveFolders.allSatisfy { $0.url.path.contains("/Second-") })
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        #expect(!controller.liveFolders.isEmpty)
+        #expect(controller.liveFolders.allSatisfy { $0.url.path.contains("/Second-") })
+    }
+
+    private func makeFolder(named name: String, files: Int) throws -> URL {
+        // Not the system temporary folder: scans skip /private by default.
+        let url = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Caches/LittleTidyTests/\(name)-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        for index in 0..<files {
+            try Data(repeating: 1, count: 4_096).write(to: url.appendingPathComponent("\(index).txt"))
+        }
+        return url
+    }
+
+    private func makeStore(items: [ReviewItem], scanRoots: [URL] = [URL(fileURLWithPath: "/tmp")]) -> ScanReviewStore {
         let suiteName = "LittleTidyTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
         return ScanReviewStore(
             items: items,
-            scanRoots: [URL(fileURLWithPath: "/tmp")],
+            scanRoots: scanRoots,
             appRoots: [],
             folderBookmarkStore: FolderBookmarkStore(userDefaults: defaults),
             scanPreferencesStore: ScanPreferencesStore(userDefaults: defaults),

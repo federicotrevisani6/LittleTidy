@@ -4,9 +4,20 @@ import SwiftUI
 struct CleanupPlanView: View {
     let store: ScanReviewStore
     @State private var showingCleanupConfirmation = false
+    @State private var checkedValidation: CleanupPlanValidation?
+
+    private static let checking = CleanupPlanValidation(
+        state: .checking,
+        title: "Checking the plan",
+        detail: "Looking at the selected files.",
+        warnings: []
+    )
 
     var body: some View {
-        let validation = store.cleanupPlanValidation
+        let request = store.cleanupPlanRequest
+        // While a new check runs, the last answer stays on screen. The button
+        // checks the plan again before anything is removed.
+        let validation = request.immediateValidation ?? checkedValidation ?? Self.checking
 
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -45,6 +56,11 @@ struct CleanupPlanView: View {
                 CleanupHistoryView(store: store)
             }
             .padding(24)
+        }
+        .task(id: request) {
+            if let result = await request.validate(), !Task.isCancelled {
+                checkedValidation = result
+            }
         }
     }
 
@@ -259,7 +275,7 @@ private struct CleanupPlanSummaryPanel: View {
 
     private var iconName: String {
         switch validation.state {
-        case .noSelection:
+        case .checking, .noSelection:
             return "checkmark.circle"
         case .ready:
             return "checkmark.seal"
@@ -270,7 +286,7 @@ private struct CleanupPlanSummaryPanel: View {
 
     private var iconColor: Color {
         switch validation.state {
-        case .noSelection:
+        case .checking, .noSelection:
             return .secondary
         case .ready:
             return .cleanerSuccess

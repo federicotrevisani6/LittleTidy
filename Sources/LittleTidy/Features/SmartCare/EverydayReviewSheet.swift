@@ -73,7 +73,7 @@ private struct EverydayReviewList: View {
                 .padding(.vertical, 20)
         } else {
             ScrollView {
-                VStack(spacing: 8) {
+                LazyVStack(spacing: 8) {
                     ForEach(items, id: \.rowID) { item in
                         EverydayReviewRow(item: item, store: store)
                     }

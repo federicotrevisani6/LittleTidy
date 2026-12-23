@@ -95,13 +95,15 @@ private struct GeneralSettingsTab: View {
             }
 
             Section {
-                HStack(spacing: 8) {
-                    Image(systemName: "lock.fill")
-                        .foregroundStyle(Color.cleanerSuccess)
+                Label {
                     Text("100% local and private. Scans, file paths, and diagnostics never leave your Mac.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                } icon: {
+                    Image(systemName: "lock.fill")
+                        .foregroundStyle(Color.cleanerSuccess)
                 }
+                .labelIconToTitleSpacing(8)
             } header: {
                 Label("Privacy", systemImage: "hand.raised")
             }
@@ -483,16 +485,15 @@ private struct NotificationsSettingsTab: View {
                         }
 
                         if let testFeedback {
-                            HStack(alignment: .top, spacing: 6) {
-                                Image(systemName: icon(for: testFeedback.severity))
-                                    .font(.caption)
-                                    .foregroundStyle(color(for: testFeedback.severity))
-                                    .padding(.top, 1)
+                            Label {
                                 Text(testFeedback.message)
-                                    .font(.caption)
-                                    .foregroundStyle(color(for: testFeedback.severity))
                                     .fixedSize(horizontal: false, vertical: true)
+                            } icon: {
+                                Image(systemName: icon(for: testFeedback.severity))
                             }
+                            .font(.caption)
+                            .foregroundStyle(color(for: testFeedback.severity))
+                            .labelIconToTitleSpacing(6)
                             .padding(8)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(color(for: testFeedback.severity).opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -664,13 +665,14 @@ private struct DeletionSafetySettingsTab: View {
                     .pickerStyle(.radioGroup)
 
                     if prefsModel.deletionMode == .permanentDelete {
-                        HStack(spacing: 8) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundStyle(Color.cleanerDanger)
+                        Label {
                             Text("Warning: Skipping Trash permanently erases files immediately. This cannot be undone.")
                                 .font(.caption.weight(.medium))
-                                .foregroundStyle(Color.cleanerDanger)
+                        } icon: {
+                            Image(systemName: "exclamationmark.triangle.fill")
                         }
+                        .foregroundStyle(Color.cleanerDanger)
+                        .labelIconToTitleSpacing(8)
                         .padding(10)
                         .background(Color.cleanerDanger.opacity(0.1))
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))

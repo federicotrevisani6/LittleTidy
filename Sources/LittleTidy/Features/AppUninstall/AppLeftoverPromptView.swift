@@ -52,7 +52,7 @@ struct AppLeftoverPromptView: View {
             }
 
             ScrollView {
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0) {
                     ForEach(event.leftovers, id: \.rowID) { leftover in
                         LeftoverItemRow(
                             kind: leftover.kind,

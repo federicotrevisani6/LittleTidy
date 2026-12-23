@@ -264,16 +264,16 @@ private struct PhysicalCleaningSafetyPanel: View {
                     .font(.caption)
                     .foregroundStyle(Color.cleanerSecondaryText)
 
-                HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(Color.cleanerWarning)
-                        .padding(.top, 1)
+                Label {
                     Text("The Touch ID / Power button is handled in hardware and cannot be disabled by macOS apps. Avoid pressing it while wiping.")
-                        .font(.caption)
                         .foregroundStyle(Color.cleanerSecondaryText)
                         .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(Color.cleanerWarning)
                 }
+                .font(.caption)
+                .labelIconToTitleSpacing(6)
                 .padding(.top, 4)
             }
         }

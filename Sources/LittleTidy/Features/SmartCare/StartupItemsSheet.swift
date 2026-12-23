@@ -171,7 +171,7 @@ private struct StartupItemControl: View {
             .accessibilityLabel("Starts at login: \(displayName)")
         } else {
             VStack(alignment: .trailing, spacing: 2) {
-                Image(systemName: "lock").foregroundStyle(Color.cleanerSecondaryText)
+                Image(systemName: "lock").foregroundStyle(Color.cleanerSecondaryText).accessibilityHidden(true)
                 Text(isApple ? "Apple's" : "Not changed by LittleTidy")
                     .font(.caption)
                     .foregroundStyle(Color.cleanerSecondaryText)

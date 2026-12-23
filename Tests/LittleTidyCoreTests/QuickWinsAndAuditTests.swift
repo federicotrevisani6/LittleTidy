@@ -209,6 +209,30 @@ struct SimulatorResetTests {
 
 @Suite("Open-file process tracking and activity checker")
 struct ActivityCheckerAuditTests {
+    @Test("a tool that writes more errors than a pipe holds still finishes", .timeLimit(.minutes(1)))
+    func largeStandardErrorDoesNotBlock() async throws {
+        // perl writes to stderr first, then to stdout, as a noisy tool would.
+        let result = try await DeveloperToolCommandClient().run(
+            executable: URL(fileURLWithPath: "/usr/bin/perl"),
+            arguments: ["-e", "print STDERR 'e' x 1_000_000; print 'o' x 1_000_000;"]
+        )
+        #expect(result.standardError.count == 1_000_000)
+        #expect(result.standardOutput.count == 1_000_000)
+    }
+
+    @Test("cancelling the task stops the tool", .timeLimit(.minutes(1)))
+    func cancellationStopsTool() async throws {
+        let clock = ContinuousClock()
+        let start = clock.now
+        let task = Task {
+            try await DeveloperToolCommandClient().run(executable: URL(fileURLWithPath: "/bin/sleep"), arguments: ["30"])
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(clock.now - start < .seconds(10))
+    }
+
     @Test("OpenFileSnapshot parses lsof -F pcn with processes and remains compatible with -F n")
     func parsesLsofProcessesAndLegacyFormat() {
         let pcn = Data("""
