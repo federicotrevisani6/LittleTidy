@@ -6,6 +6,40 @@
         <description>Most recent changes for LittleTidy.</description>
         <language>en</language>
         <item>
+            <title>0.11.0</title>
+            <pubDate>Wed, 23 Dec 2026 21:01:45 +0000</pubDate>
+            <sparkle:version>16</sparkle:version>
+            <sparkle:shortVersionString>0.11.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[# Cleanup now closes safety gaps across Trash, app removal, caches, and Developer Storage
+
+This release tightens how LittleTidy checks whether a file, app, or simulator is in use before removing anything. Empty Trash now matches every item by name and file identity against the list you confirmed, and skips any item whose size changed since the list was built or that arrived after confirmation.
+
+The same fail-closed rule now covers more of the app. General caches, build data, and simulators all require a fresh open-file snapshot even when Xcode is closed, and Cleanup Plan refuses to remove an app while it or a helper app inside it is running or when that snapshot is unavailable. Open-file matching also handles `/private/tmp` and `/private/var` paths as well as filenames that `lsof` escapes, such as accented names.
+
+Because macOS 27.3 removed the direct link to Full Disk Access, LittleTidy opens the Privacy & Security list on macOS 27.3 and tells you which entry to choose. Older macOS versions keep the direct link.
+
+## Other Changes
+
+- Addresses an issue where an app update could be reported as an uninstall and leave data flagged for removal. Leftovers are kept if the app is installed again or still open.
+- Addresses an issue where an empty Spotlight answer could make every app appear uninstalled.
+- Addresses an issue where Launch Agents could be matched loosely instead of by exact bundle identifier.
+- Addresses an issue where simulators and runtimes that depend on them were treated as removable whenever they were not booted, rather than requiring every device to be shut down.
+- Addresses an issue where Deep Cleaning allowed selecting folders that contain protected data, such as `~/Library`.
+- Addresses an issue where Force Delete could bypass the permanent-deletion opt-in setting and Deep Cleaning protections.
+- Addresses an issue where general cache cleanup overlapped with Homebrew and DerivedData handled by Developer Storage, or ran without checking Xcode and open files.
+- Addresses an issue where permanent deletion could be worded or reported as a move to Trash, or report `0 moved to Trash` when nothing was removed.
+- Addresses an issue where retrying failed files left earlier rows for those same files in the results list.
+- Addresses an issue where a stale folder bookmark caused LittleTidy to drop the folder instead of renewing it.
+- Addresses an issue where an approved folder that had been moved to the Trash was still scanned.
+- Addresses an issue where developer tool commands and `du` runs could hang or keep running after cancellation.
+- Addresses an issue where cancelling a scan did not stop indexing, or allowed an earlier scan or Storage Map measurement to overwrite a newer one.
+- Addresses an issue where Cleanup Plan checked the disk on the main thread during drawing and review lists re-filtered repeatedly. It now checks off the main thread only when the selection changes, rebuilds the plan before cleaning, filters review lists once per update, and loads long lists lazily.
+- Addresses an issue where System-Wide Lock instructions did not name the specific setting required on macOS 27.3.
+]]></description>
+            <enclosure url="https://github.com/federicotrevisani6/LittleTidy/releases/download/v0.11.0/LittleTidy.zip" length="8567928" type="application/octet-stream" sparkle:edSignature="lRrmI/rVG6GTzp4Cilv9DnAAvxj21+HYjpdG9DoEa/ur4Ap2fpX6VC6HQKA4IjveBQF24mbRy5ZotWN+YRGyCw=="/>
+        </item>
+        <item>
             <title>0.10.0</title>
             <pubDate>Sat, 28 Nov 2026 15:57:09 +0000</pubDate>
             <sparkle:version>15</sparkle:version>
@@ -55,22 +89,6 @@ Nothing from before is gone. The previous Overview is still there as Storage Ove
 - Adds a notarized disk image (DMG) to each release, next to the ZIP.
 ]]></description>
             <enclosure url="https://github.com/federicotrevisani6/LittleTidy/releases/download/v0.9.0/LittleTidy.zip" length="7214444" type="application/octet-stream" sparkle:edSignature="nfQql+fEvKp7vG4PcH/GytDWP5LXYUIAv0luZQTmgMnD7ZsENJwMpCKzqfNPY//SlFB9+RoJwNMRJEoocPl2DQ=="/>
-        </item>
-        <item>
-            <title>0.8.3</title>
-            <pubDate>Mon, 26 Oct 2026 12:13:26 +0100</pubDate>
-            <sparkle:version>13</sparkle:version>
-            <sparkle:shortVersionString>0.8.3</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[# LittleTidy 0.8.3
-
-- Added Project Build Folders detection across 20+ ecosystems (`.build`, `target`, `build`, `cmake-build-*`, `.gradle`, `node_modules`, `.next`, `.venv`, `Pods`, `Carthage/Build`, Unity `Library`, Unreal `Intermediate`, and `CACHEDIR.TAG` directories), verified via sibling project manifests and protected by open-file checks.
-- Expanded macOS cache discovery to include Group Container cache subdirectories, `HTTPStorages/fsCachedData`, WebKit network and cache storage, saved application states, app logs, creative/media caches (Adobe, Spotify, Steam), and Electron/Chromium GPU, shader, code, and service-worker caches.
-- Expanded Developer Storage with multi-platform Xcode DeviceSupport (`watchOS`, `tvOS`, `visionOS`, `macOS`, `CoreDeviceData`), 45+ package manager and build caches, and additional AI model and IDE cache locations.
-
-Requires macOS 26 or later.
-]]></description>
-            <enclosure url="https://github.com/federicotrevisani6/LittleTidy/releases/download/v0.8.3/LittleTidy.zip" length="6379434" type="application/octet-stream" sparkle:edSignature="YUmwHtEaSVEdo+tK1kvNwCUZxftwxnB4Ec49YjC1wiYSXmlqm/0m0uCDpZCjQZMQdbUlcMi5P/inEEo9EfIRDg=="/>
         </item>
     </channel>
 </rss>
