@@ -87,7 +87,9 @@ LittleTidy includes a background watcher, [`AppTrashWatcher`](file:///Users/fede
 3. **New App Discovery**:
    - When a new `.app` bundle appears in `~/.Trash`, `AppTrashWatcher.inspectAppInTrash` reads the bundle's `Contents/Info.plist`.
    - Extracts `CFBundleIdentifier` (e.g. `com.example.MyApp`), `CFBundleDisplayName`, and version.
-4. **Targeted Leftover Search**:
+4. **Update or Uninstall**:
+   - Updaters move the old copy to the Trash and install the new one. The watcher waits 10 seconds, then stays silent if `InstalledAppCheck` finds the same bundle identifier in `/Applications`, `/System/Applications` or `~/Applications`, or registered with macOS anywhere outside the Trash.
+5. **Targeted Leftover Search**:
    - Queries `AppUsageAnalyzer.relatedAppData(bundleIdentifier:)` to search `~/Library/`.
 
 ### 3.2 Strict Leftover Matching Rules
@@ -112,6 +114,7 @@ To guarantee that data belonging to other applications is never removed, matchin
 ### 3.3 Prompt & Execution
 - When leftovers are found, LittleTidy posts a macOS system notification (`AppUninstallNotificationManager`) and presents `AppLeftoverPromptView`.
 - The user can uncheck individual items before confirming.
+- Before anything moves, the app is checked again. If it is installed again or still open, its data is kept and the reason is shown.
 - Deletion is staged via `TrashPlan` and moves the leftovers to the Trash.
 
 ---
@@ -138,6 +141,7 @@ try fileManager.trashItem(at: url, resultingItemURL: &resultingURL)
 ### 4.3 Emptying the Trash (separate from the toggle)
 - The Smart Care Trash card can empty the user's own `~/.Trash`. This is permanent and is independent of `allowPermanentDeletion`: the toggle neither enables nor disables it, and emptying never changes the toggle.
 - It has its own confirmation sheet stating item count, size and that it cannot be undone. Items LittleTidy moved to the Trash in its last cleanup are listed first, because they are the user's only undo for that run.
+- Only the items in the list the user confirmed are removed, matched by name and file identity. Anything that reaches the Trash later is kept and reported.
 - Only direct children of `~/.Trash` are removed. Symlinks are removed as links and never followed. External volumes' `.Trashes` are never read or modified.
 - Fail-closed: without an open-file snapshot nothing is removed. Items with open files, locked items and items owned by another account are skipped and reported. No elevation is requested.
 - Implemented in `TrashEmptier`; this is the single exception to the Trash-first rule.

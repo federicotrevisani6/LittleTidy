@@ -13,7 +13,7 @@ enum CleanupReportFilter: String, CaseIterable, Identifiable {
         case .all:
             return "All"
         case .moved:
-            return "Moved"
+            return "Removed"
         case .skipped:
             return "Skipped"
         case .failed:

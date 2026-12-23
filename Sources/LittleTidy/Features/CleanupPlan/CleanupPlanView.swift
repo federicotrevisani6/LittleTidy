@@ -221,7 +221,7 @@ private struct CleanupPlanSummaryPanel: View {
 
                     Text("Cleanup Plan")
                         .font(.largeTitle.weight(.semibold))
-                    Text("Final review before moving anything to Trash.")
+                    Text(store.deletionMode.isPermanent ? "Final review. These items will be erased, not moved to the Trash." : "Final review before moving anything to Trash.")
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -238,7 +238,7 @@ private struct CleanupPlanSummaryPanel: View {
                 }
                 .disabled(!validation.canMoveToTrash)
                 .buttonStyle(.borderedProminent)
-                .accessibilityHint("Opens the final Trash confirmation before moving selected items.")
+                .accessibilityHint("Opens the final confirmation before removing selected items.")
             }
 
             HStack(alignment: .top, spacing: 28) {
@@ -310,12 +310,19 @@ private struct CleanupCategoryGroupsView: View {
         store.selectedItems
     }
 
+    private var introText: String {
+        if items.isEmpty { return "Choose a category and select the items you want LittleTidy to handle." }
+        return store.deletionMode.isPermanent
+            ? "Everything below is erased for good. Remove anything you want to keep."
+            : "Everything below moves to the Trash. Remove anything you want to keep."
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(items.isEmpty ? "Build a Cleanup Plan" : "Selected Items")
                     .font(.title2.weight(.semibold))
-                Text(items.isEmpty ? "Choose a category and select the items you want LittleTidy to handle." : "Everything below moves to the Trash. Remove anything you want to keep.")
+                Text(introText)
                     .foregroundStyle(.secondary)
             }
 
@@ -571,7 +578,7 @@ private struct CleanupHistoryView: View {
     }
 
     private func historyDetail(for entry: CleanupHistoryEntry) -> String {
-        var parts = ["\(entry.movedCount) moved"]
+        var parts = ["\(entry.movedCount) removed"]
         if entry.skippedCount > 0 {
             parts.append("\(entry.skippedCount) skipped")
         }
@@ -615,10 +622,12 @@ private struct CleanupReportView: View {
                         Label("Rescan", systemImage: "arrow.triangle.2.circlepath")
                     }
                     .disabled(store.isScanning)
-                    Button {
-                        store.openTrash()
-                    } label: {
-                        Label("Open Trash", systemImage: "trash")
+                    if store.cleanupReportItems.contains(where: { $0.status == .moved }) {
+                        Button {
+                            store.openTrash()
+                        } label: {
+                            Label("Open Trash", systemImage: "trash")
+                        }
                     }
                     if failedCount > 0 {
                         Button {
@@ -708,7 +717,7 @@ private struct CleanupReportRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
 
-                if status != .moved {
+                if status == .skipped || status == .failed {
                     Text(message)
                         .font(.caption2)
                         .foregroundStyle(status == .failed ? Color.cleanerWarning : Color.secondary)
@@ -723,7 +732,7 @@ private struct CleanupReportRow: View {
                     } label: {
                         Label("Reveal in Trash", systemImage: "magnifyingglass")
                     }
-                } else {
+                } else if status != .deleted {
                     Button {
                         store.revealInFinder(forURL: sourceURL)
                     } label: {
@@ -737,7 +746,7 @@ private struct CleanupReportRow: View {
 
     private var iconName: String {
         switch status {
-        case .moved:
+        case .moved, .deleted:
             return "checkmark.circle"
         case .skipped:
             return "minus.circle"
@@ -748,7 +757,7 @@ private struct CleanupReportRow: View {
 
     private var iconColor: Color {
         switch status {
-        case .moved:
+        case .moved, .deleted:
             return .cleanerSuccess
         case .skipped:
             return .secondary

@@ -81,7 +81,7 @@ struct CleanupPlanRequest: Equatable, Sendable {
             return CleanupPlanValidation(
                 state: .ready,
                 title: "Plan ready",
-                detail: "\(plan.items.count) files & folders can be moved to Trash.",
+                detail: "\(plan.items.count) files & folders ready to remove.",
                 warnings: warnings
             )
         } catch {

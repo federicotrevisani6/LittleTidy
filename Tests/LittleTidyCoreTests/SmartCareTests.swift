@@ -66,11 +66,39 @@ struct TrashEmptierTests {
         return (temp.url, trash)
     }
 
+    private func emptyAll(_ emptier: TrashEmptier) async throws -> TrashEmptyResult {
+        await emptier.empty(confirmed: try emptier.preview())
+    }
+
+    @Test func itemsThatArriveAfterThePreviewAreKept() async throws {
+        let (root, trash) = try makeTrash()
+        let listed = trash.appendingPathComponent("listed.txt")
+        let replaced = trash.appendingPathComponent("replaced.txt")
+        try Data("old".utf8).write(to: listed)
+        try Data("old".utf8).write(to: replaced)
+        let emptier = TrashEmptier(trashURL: trash) { OpenFileSnapshot(paths: []) }
+        let preview = try emptier.preview()
+
+        let late = trash.appendingPathComponent("late.txt")
+        try Data("new".utf8).write(to: late)
+        // Same name as a listed item, but another file.
+        let newer = root.appendingPathComponent("replaced.txt")
+        try Data("new".utf8).write(to: newer)
+        try FileManager.default.removeItem(at: replaced)
+        try FileManager.default.moveItem(at: newer, to: replaced)
+
+        let result = await emptier.empty(confirmed: preview)
+        #expect(result.removed.map(\.lastPathComponent) == ["listed.txt"])
+        #expect(Set(result.keptUnlisted.map(\.lastPathComponent)) == ["late.txt", "replaced.txt"])
+        #expect(FileManager.default.fileExists(atPath: late.path))
+        #expect(FileManager.default.fileExists(atPath: replaced.path))
+    }
+
     @Test func nilSnapshotBlocksEverything() async throws {
         let (_, trash) = try makeTrash()
         let file = trash.appendingPathComponent("a.txt")
         try Data("x".utf8).write(to: file)
-        let result = await TrashEmptier(trashURL: trash) { nil }.empty()
+        let result = try await emptyAll(TrashEmptier(trashURL: trash) { nil })
         #expect(result.blockedReason != nil)
         #expect(FileManager.default.fileExists(atPath: file.path))
     }
@@ -81,7 +109,7 @@ struct TrashEmptierTests {
         let folder = trash.appendingPathComponent("folder", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try Data("y".utf8).write(to: folder.appendingPathComponent("b.txt"))
-        let result = await TrashEmptier(trashURL: trash) { OpenFileSnapshot(paths: []) }.empty()
+        let result = try await emptyAll(TrashEmptier(trashURL: trash) { OpenFileSnapshot(paths: []) })
         #expect(result.removed.count == 2)
         #expect(result.blockedReason == nil)
         #expect(try FileManager.default.contentsOfDirectory(atPath: trash.path).isEmpty)
@@ -94,7 +122,7 @@ struct TrashEmptierTests {
         let precious = outside.appendingPathComponent("precious.txt")
         try Data("keep".utf8).write(to: precious)
         try FileManager.default.createSymbolicLink(at: trash.appendingPathComponent("link"), withDestinationURL: outside)
-        let result = await TrashEmptier(trashURL: trash) { OpenFileSnapshot(paths: []) }.empty()
+        let result = try await emptyAll(TrashEmptier(trashURL: trash) { OpenFileSnapshot(paths: []) })
         #expect(result.removed.count == 1)
         #expect(FileManager.default.fileExists(atPath: precious.path))
     }
@@ -108,7 +136,7 @@ struct TrashEmptierTests {
         let other = trash.appendingPathComponent("other.txt")
         try Data("o".utf8).write(to: other)
         let snapshot = OpenFileSnapshot(paths: [busyFile.resolvingSymlinksInPath().path])
-        let result = await TrashEmptier(trashURL: trash) { snapshot }.empty()
+        let result = try await emptyAll(TrashEmptier(trashURL: trash) { snapshot })
         #expect(result.skipped.count == 1)
         #expect(result.removed.count == 1)
         #expect(FileManager.default.fileExists(atPath: busyFile.path))
@@ -120,7 +148,7 @@ struct TrashEmptierTests {
         let file = trash.appendingPathComponent("a.txt")
         try Data("x".utf8).write(to: file)
         // A different user ID makes every file look foreign-owned.
-        let result = await TrashEmptier(trashURL: trash, userID: getuid() &+ 12345) { OpenFileSnapshot(paths: []) }.empty()
+        let result = try await emptyAll(TrashEmptier(trashURL: trash, userID: getuid() &+ 12345) { OpenFileSnapshot(paths: []) })
         #expect(result.skipped.count == 1)
         #expect(FileManager.default.fileExists(atPath: file.path))
     }

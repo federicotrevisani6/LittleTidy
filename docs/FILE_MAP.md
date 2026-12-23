@@ -88,6 +88,7 @@ Not yet described below: `Sources/LittleTidyCore/SystemCare/` (`BoundedCommandRu
 
 #### Watchers (`Sources/LittleTidyCore/Watchers/`)
 - [`AppTrashWatcher.swift`](../Sources/LittleTidyCore/Watchers/AppTrashWatcher.swift): Monitors `~/.Trash` via macOS `FSEventStream`. When an `.app` bundle is moved to the Trash by the user in Finder, it parses its `Info.plist`, identifies leftover files in `~/Library/`, and triggers an `AppUninstallEvent` to prompt the user.
+- [`InstalledAppCheck.swift`](../Sources/LittleTidyCore/Watchers/InstalledAppCheck.swift): Tells an app update from an uninstall by looking for the bundle identifier outside the Trash.
 
 ---
 

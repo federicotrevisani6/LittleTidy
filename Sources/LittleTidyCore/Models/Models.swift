@@ -204,8 +204,11 @@ public struct TrashPlanItem: Codable, Sendable {
     public let bytes: Int64
     public let category: CleanupCategory
     public let reason: String
+    /// Set on an app's related data: it goes only if this app is gone.
+    public let owningAppURL: URL?
 
-    public init(sourceURL: URL, bytes: Int64, category: CleanupCategory, reason: String) {
+    public init(sourceURL: URL, bytes: Int64, category: CleanupCategory, reason: String, owningAppURL: URL? = nil) {
+        self.owningAppURL = owningAppURL
         self.sourceURL = sourceURL
         self.bytes = bytes
         self.category = category

@@ -121,7 +121,7 @@ struct ReviewListView: View {
         } message: {
             let visibleCacheItems = visibleItems.filter { $0.category == .cache }
             let bytes = visibleCacheItems.reduce(Int64(0)) { $0 + $1.bytes }
-            Text("\(visibleCacheItems.count) visible cache items, \(ByteCountFormatter.cleanerString(from: bytes)) will be selected. Nothing moves to Trash until you confirm the Cleanup Plan.")
+            Text("\(visibleCacheItems.count) visible cache items, \(ByteCountFormatter.cleanerString(from: bytes)) will be selected. Nothing is removed until you confirm the Cleanup Plan.")
         }
     }
 
@@ -750,7 +750,7 @@ private struct ReviewRowDetailPlannedEntries: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label("Moves to Trash", systemImage: "trash")
+            Label("Will be removed", systemImage: "trash")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
             if plannedURLs.isEmpty {
@@ -864,7 +864,7 @@ private struct DuplicateCopyRow: View {
                             .font(.caption)
                             .foregroundStyle(Color.cleanerSuccess)
                     } else {
-                        Label(copy.isSelected ? "Move to Trash" : "Candidate", systemImage: copy.isSelected ? "trash" : "circle.dashed")
+                        Label(copy.isSelected ? "Remove" : "Candidate", systemImage: copy.isSelected ? "trash" : "circle.dashed")
                             .font(.caption)
                             .foregroundStyle(copy.isSelected ? Color.cleanerWarning : Color.secondary)
                     }
@@ -919,8 +919,8 @@ private struct RelatedDataView: View {
             }
 
             Text(store.includeRelatedAppData
-                 ? "Matched by bundle identifier. Included in the plan and moved to Trash with the app."
-                 : "Matched by bundle identifier. Turn on the switch to move these with the app.")
+                 ? "Matched by bundle identifier. Included in the plan and removed with the app."
+                 : "Matched by bundle identifier. Turn on the switch to remove these with the app.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
 

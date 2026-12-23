@@ -158,18 +158,18 @@ extension ScanReviewStore {
     }
 
     /// Permanent removal of the Trash's contents. Only called after the
-    /// Trash card's own confirmation sheet.
+    /// Trash card's own confirmation sheet, and only for the items it listed.
     func emptyTrash() {
-        guard !isEmptyingTrash else { return }
+        guard !isEmptyingTrash, let confirmed = trashPreview else { return }
         isEmptyingTrash = true
         trashEmptyResult = nil
         let emptier = makeTrashEmptier()
         Task { [weak self] in
-            let result = await emptier.empty()
+            let result = await emptier.empty(confirmed: confirmed)
             guard let self else { return }
             self.trashEmptyResult = result
             self.isEmptyingTrash = false
-            self.lastCleanupTrashPaths = []
+            self.lastCleanupTrashPaths.subtract(result.removed.map { $0.standardizedFileURL.path })
             self.refreshTrashPreview()
         }
     }
