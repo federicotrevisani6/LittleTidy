@@ -87,7 +87,7 @@ enum TreemapLayout {
 
 @MainActor
 @Observable
-private final class StorageMapController {
+final class StorageMapController {
     var activeRootURL: URL?
     var navigationStack: [URL] = []
     var liveFolders: [FolderUsage] = []
@@ -202,6 +202,8 @@ private final class StorageMapController {
         deepCleanTarget = StorageLocation(name: targetURL.lastPathComponent, path: targetURL.path, explanation: "")
     }
 
+    /// Starting, cancelling or leaving a measurement sets the state itself, so a
+    /// cancelled task must not write anything: another one may be running.
     private func measureDirectory(_ directory: URL, root: URL) {
         liveTask?.cancel()
         liveFolders = []
@@ -223,7 +225,9 @@ private final class StorageMapController {
                         break
                     }
                     if entry.issue != nil { continue }
-                    if let done = try? await explorer.measure(entry), let bytes = done.bytes, bytes > 0 {
+                    let done = try? await explorer.measure(entry)
+                    try Task.checkCancellation()
+                    if let done, let bytes = done.bytes, bytes > 0 {
                         measured.append(FolderUsage(
                             url: URL(fileURLWithPath: done.path),
                             name: done.name,
@@ -234,9 +238,8 @@ private final class StorageMapController {
                     }
                 }
                 isMeasuringLive = false
-            } catch is CancellationError {
-                isMeasuringLive = false
             } catch {
+                guard !Task.isCancelled else { return }
                 liveMessage = error.localizedDescription
                 isMeasuringLive = false
             }
@@ -428,7 +431,7 @@ private struct TreemapSwiftUILayout: Layout {
     }
 }
 
-private struct StorageMapQuickRoot: Identifiable {
+struct StorageMapQuickRoot: Identifiable {
     let id: Int
     let label: String
     let url: URL
@@ -567,21 +570,25 @@ private struct TreemapTile: View {
     let controller: StorageMapController
 
     @State private var isHovered = false
+    @State private var fitsText = false
 
     var body: some View {
         Button {
             controller.drillInto(url, store: store)
         } label: {
-            ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(tileColor)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .stroke(isHovered ? Color.white.opacity(0.6) : Color.clear, lineWidth: 2)
-                    )
-
-                GeometryReader { proxy in
-                    if proxy.size.width > 55, proxy.size.height > 32 {
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(tileColor)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .stroke(isHovered ? Color.white.opacity(0.6) : Color.clear, lineWidth: 2)
+                )
+                .onGeometryChange(for: Bool.self) { proxy in
+                    proxy.size.width > 55 && proxy.size.height > 32
+                } action: { fits in
+                    fitsText = fits
+                }
+                .overlay(alignment: .topLeading) {
+                    if fitsText {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(name)
                                 .font(.caption.weight(.semibold))
@@ -595,8 +602,7 @@ private struct TreemapTile: View {
                         .foregroundStyle(.white)
                     }
                 }
-            }
-            .contentShape(Rectangle())
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }

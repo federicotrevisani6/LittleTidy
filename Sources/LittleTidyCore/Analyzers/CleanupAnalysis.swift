@@ -60,6 +60,8 @@ public struct CleanupAnalysis {
             threshold: options.largeFileThreshold
         )
         let allApps = appUsageAnalyzer.classify(appUsageAnalyzer.scanApplications(in: appRoots))
+        // A cancelled app scan returns partial sizes, which must not be reported.
+        try Task.checkCancellation()
         let apps = allApps.filter { $0.category != .recentlyUsed }
         let caches = options.includeCaches ? try cacheAnalyzer.findCaches(scanRoots: scanRoots) : []
         async let folderUsage = folderUsageAnalyzer.aggregate(files: files, roots: scanRoots)

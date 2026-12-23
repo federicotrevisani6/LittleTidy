@@ -1442,55 +1442,29 @@ public actor DeveloperStorageAnalyzer {
     /// multi-gigabyte Simulator device trees. It is invoked directly, never
     /// through a shell, and falls back to FileManager traversal on failure.
     private func allocatedBytesUsingDU(at url: URL) -> Int64? {
-        let process = Process()
-        let stdout = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/du")
-        process.arguments = ["-sk", url.path]
-        process.standardOutput = stdout
-        process.standardError = FileHandle.nullDevice
-
-        do {
-            try process.run()
-            let data = stdout.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            guard process.terminationStatus == 0,
-                  let firstField = String(decoding: data, as: UTF8.self).split(whereSeparator: { $0 == "\t" || $0 == " " }).first,
-                  let kibibytes = Int64(firstField) else {
-                return nil
-            }
-            return kibibytes * 1_024
-        } catch {
+        guard let result = DiskUsageCommand.run(arguments: ["-sk", url.path]), result.exitCode == 0,
+              let firstField = String(decoding: result.standardOutput, as: UTF8.self).split(whereSeparator: { $0 == "\t" || $0 == " " }).first,
+              let kibibytes = Int64(firstField) else {
             return nil
         }
+        return kibibytes * 1_024
     }
 
     private func allocatedBytesUsingDU(at urls: [URL]) -> [String: Int64] {
         let uniqueURLs = Dictionary(grouping: urls, by: { $0.standardizedFileURL.path }).compactMap(\.value.first)
         guard !uniqueURLs.isEmpty else { return [:] }
 
-        let process = Process()
-        let stdout = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/du")
-        process.arguments = ["-sk"] + uniqueURLs.map(\.path)
-        process.standardOutput = stdout
-        process.standardError = FileHandle.nullDevice
-
-        do {
-            try process.run()
-            let data = stdout.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            guard process.terminationStatus == 0 else { return [:] }
-
-            var sizes: [String: Int64] = [:]
-            for line in String(decoding: data, as: UTF8.self).split(separator: "\n") {
-                let fields = line.split(separator: "\t", maxSplits: 1)
-                guard fields.count == 2, let kibibytes = Int64(fields[0]) else { continue }
-                sizes[URL(fileURLWithPath: String(fields[1])).standardizedFileURL.path] = kibibytes * 1_024
-            }
-            return sizes
-        } catch {
+        guard let result = DiskUsageCommand.run(arguments: ["-sk"] + uniqueURLs.map(\.path)), result.exitCode == 0 else {
             return [:]
         }
+
+        var sizes: [String: Int64] = [:]
+        for line in String(decoding: result.standardOutput, as: UTF8.self).split(separator: "\n") {
+            let fields = line.split(separator: "\t", maxSplits: 1)
+            guard fields.count == 2, let kibibytes = Int64(fields[0]) else { continue }
+            sizes[URL(fileURLWithPath: String(fields[1])).standardizedFileURL.path] = kibibytes * 1_024
+        }
+        return sizes
     }
 
     /// Simulator runtimes are mounted disk images. Walking their bundle path

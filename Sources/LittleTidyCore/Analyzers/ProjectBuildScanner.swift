@@ -657,25 +657,12 @@ public enum BatchDiskUsageMeasurer {
             let chunk = Array(uniqueURLs[index..<end])
             index = end
 
-            let process = Process()
-            let stdout = Pipe()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/du")
-            process.arguments = ["-x", "-sk"] + chunk.map(\.path)
-            process.standardOutput = stdout
-            process.standardError = FileHandle.nullDevice
-
-            do {
-                try process.run()
-                let data = stdout.fileHandleForReading.readDataToEndOfFile()
-                process.waitUntilExit()
-                for line in String(decoding: data, as: UTF8.self).split(separator: "\n") {
-                    let fields = line.split(separator: "\t", maxSplits: 1)
-                    guard fields.count == 2, let kibibytes = Int64(fields[0]), kibibytes > 0 else { continue }
-                    let path = URL(fileURLWithPath: String(fields[1])).standardizedFileURL.path
-                    allSizes[path] = kibibytes * 1_024
-                }
-            } catch {
-                continue
+            guard let result = DiskUsageCommand.run(arguments: ["-x", "-sk"] + chunk.map(\.path)) else { continue }
+            for line in String(decoding: result.standardOutput, as: UTF8.self).split(separator: "\n") {
+                let fields = line.split(separator: "\t", maxSplits: 1)
+                guard fields.count == 2, let kibibytes = Int64(fields[0]), kibibytes > 0 else { continue }
+                let path = URL(fileURLWithPath: String(fields[1])).standardizedFileURL.path
+                allSizes[path] = kibibytes * 1_024
             }
         }
         return allSizes

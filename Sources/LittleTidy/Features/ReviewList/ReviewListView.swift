@@ -23,6 +23,9 @@ struct ReviewListView: View {
     }
 
     var body: some View {
+        // Filtered and sorted once here, then shared by the parts below.
+        let visibleItems = filteredItems
+
         VStack(alignment: .leading, spacing: 0) {
             if headerStyle == .large {
                 VStack(alignment: .leading, spacing: 10) {
@@ -42,14 +45,14 @@ struct ReviewListView: View {
                     ReviewBatchToolbar(
                         store: store,
                         category: category,
-                        headerStyle: headerStyle,
+                        visibleItems: visibleItems,
                         showingCacheSelectionConfirmation: $showingCacheSelectionConfirmation
                     )
 
                     if category == .cache {
                         CacheReviewPanel(
                             store: store,
-                            headerStyle: headerStyle,
+                            items: visibleItems,
                             showingCacheSelectionConfirmation: $showingCacheSelectionConfirmation
                         )
                     }
@@ -95,6 +98,7 @@ struct ReviewListView: View {
             ReviewListContent(
                 category: category,
                 headerStyle: headerStyle,
+                items: visibleItems,
                 store: store
             )
         }
@@ -108,14 +112,14 @@ struct ReviewListView: View {
             isPresented: $showingCacheSelectionConfirmation,
             titleVisibility: .visible
         ) {
-            let visibleCacheItems = filteredItems.filter { $0.category == .cache }
+            let visibleCacheItems = visibleItems.filter { $0.category == .cache }
             Button("Select \(visibleCacheItems.count) Visible Cache Items") {
                 store.selectVisibleReviewedItems(visibleCacheItems, includeCaches: true)
             }
             .disabled(visibleCacheItems.isEmpty)
             Button("Cancel", role: .cancel) {}
         } message: {
-            let visibleCacheItems = filteredItems.filter { $0.category == .cache }
+            let visibleCacheItems = visibleItems.filter { $0.category == .cache }
             let bytes = visibleCacheItems.reduce(Int64(0)) { $0 + $1.bytes }
             Text("\(visibleCacheItems.count) visible cache items, \(ByteCountFormatter.cleanerString(from: bytes)) will be selected. Nothing moves to Trash until you confirm the Cleanup Plan.")
         }
@@ -149,13 +153,8 @@ private struct LargeFileThresholdButton: View {
 private struct ReviewListContent: View {
     let category: CleanupCategory?
     let headerStyle: ReviewListView.HeaderStyle
+    let items: [ReviewItem]
     let store: ScanReviewStore
-
-    private var filteredItems: [ReviewItem] {
-        let base = category.map { store.items(for: $0) } ?? store.items
-        guard headerStyle == .large else { return base }
-        return store.visibleReviewItems(from: base)
-    }
 
     private var hasActiveFilter: Bool {
         headerStyle == .large && (store.reviewFilterScope != .all || !store.reviewSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -170,7 +169,6 @@ private struct ReviewListContent: View {
     }
 
     var body: some View {
-        let items = filteredItems
         let activeFilter = hasActiveFilter
         let isLoading = (store.isScanning && items.isEmpty) || (category == .unusedApp && store.isLoadingApplications && items.isEmpty)
         let showEmpty = !isLoading && items.isEmpty
@@ -285,14 +283,8 @@ private struct ReviewSelectionSummary: View {
 
 private struct CacheReviewPanel: View {
     let store: ScanReviewStore
-    let headerStyle: ReviewListView.HeaderStyle
+    let items: [ReviewItem]
     @Binding var showingCacheSelectionConfirmation: Bool
-
-    private var items: [ReviewItem] {
-        let base = store.items(for: .cache)
-        guard headerStyle == .large else { return base }
-        return store.visibleReviewItems(from: base)
-    }
 
     private var preview: BulkSelectionPreview {
         store.reviewedCachesSelectionPreview
@@ -382,14 +374,8 @@ private struct SortPicker: View {
 private struct ReviewBatchToolbar: View {
     let store: ScanReviewStore
     let category: CleanupCategory?
-    let headerStyle: ReviewListView.HeaderStyle
+    let visibleItems: [ReviewItem]
     @Binding var showingCacheSelectionConfirmation: Bool
-
-    private var visibleItems: [ReviewItem] {
-        let base = category.map { store.items(for: $0) } ?? store.items
-        guard headerStyle == .large else { return base }
-        return store.visibleReviewItems(from: base)
-    }
 
     private var visibleSafeCount: Int {
         visibleItems.count { $0.confidence == .high && $0.category != .cache }
@@ -410,7 +396,7 @@ private struct ReviewBatchToolbar: View {
                     .pickerStyle(.segmented)
                     .fixedSize()
 
-                ReviewBatchSummary(category: category, headerStyle: headerStyle, store: store)
+                ReviewBatchSummary(items: visibleItems, store: store)
                     .fixedSize()
 
                 Spacer(minLength: 0)
@@ -418,7 +404,7 @@ private struct ReviewBatchToolbar: View {
                 ReviewBatchActions(
                     store: store,
                     category: category,
-                    headerStyle: headerStyle,
+                    visibleItems: visibleItems,
                     canSelectSafe: canSelectSafe,
                     showingCacheSelectionConfirmation: $showingCacheSelectionConfirmation
                 )
@@ -437,14 +423,14 @@ private struct ReviewBatchToolbar: View {
                 }
 
                 HStack(spacing: 12) {
-                    ReviewBatchSummary(category: category, headerStyle: headerStyle, store: store)
+                    ReviewBatchSummary(items: visibleItems, store: store)
 
                     Spacer(minLength: 0)
 
                     ReviewBatchActions(
                         store: store,
                         category: category,
-                        headerStyle: headerStyle,
+                        visibleItems: visibleItems,
                         canSelectSafe: canSelectSafe,
                         showingCacheSelectionConfirmation: $showingCacheSelectionConfirmation
                     )
@@ -473,15 +459,9 @@ private struct ReviewFilterPicker: View {
 private struct ReviewBatchActions: View {
     let store: ScanReviewStore
     let category: CleanupCategory?
-    let headerStyle: ReviewListView.HeaderStyle
+    let visibleItems: [ReviewItem]
     let canSelectSafe: Bool
     @Binding var showingCacheSelectionConfirmation: Bool
-
-    private var visibleItems: [ReviewItem] {
-        let base = category.map { store.items(for: $0) } ?? store.items
-        guard headerStyle == .large else { return base }
-        return store.visibleReviewItems(from: base)
-    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -535,19 +515,11 @@ private struct ReviewBatchActions: View {
 }
 
 private struct ReviewBatchSummary: View {
-    let category: CleanupCategory?
-    let headerStyle: ReviewListView.HeaderStyle
+    let items: [ReviewItem]
     let store: ScanReviewStore
 
-    private var visibleItems: [ReviewItem] {
-        let base = category.map { store.items(for: $0) } ?? store.items
-        guard headerStyle == .large else { return base }
-        return store.visibleReviewItems(from: base)
-    }
-
     var body: some View {
-        let items = visibleItems
-        Text("\(items.count) items · \(store.visibleSelectedCount(from: items)) selected (\(ByteCountFormatter.cleanerString(from: store.visibleSelectedBytes(from: items))))")
+        Text("\(items.count) items · \(store.selectedCount(in: items)) selected (\(ByteCountFormatter.cleanerString(from: store.selectedBytes(in: items))))")
             .font(.caption)
             .foregroundStyle(.secondary)
     }

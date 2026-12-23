@@ -42,6 +42,7 @@ public struct AppUsageAnalyzer {
         var allApps: [AppUsageRecord] = []
 
         for root in roots {
+            if Task.isCancelled { break }
             collectApplications(at: root, into: &allApps)
         }
 
@@ -197,14 +198,14 @@ public struct AppUsageAnalyzer {
             return 0
         }
 
-        return enumerator.reduce(Int64(0)) { partial, item in
-            guard let url = item as? URL,
-                  let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .totalFileAllocatedSizeKey, .fileSizeKey]),
-                  values.isRegularFile == true else {
-                return partial
-            }
-            return partial + Int64(values.totalFileAllocatedSize ?? values.fileSize ?? 0)
+        var total: Int64 = 0
+        for case let url as URL in enumerator {
+            if Task.isCancelled { break }
+            guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .totalFileAllocatedSizeKey, .fileSizeKey]),
+                  values.isRegularFile == true else { continue }
+            total += Int64(values.totalFileAllocatedSize ?? values.fileSize ?? 0)
         }
+        return total
     }
 
     private func isSystemApp(_ url: URL) -> Bool {

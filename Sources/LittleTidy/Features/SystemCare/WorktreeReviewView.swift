@@ -118,7 +118,7 @@ struct WorktreeReviewView: View {
                 .font(.caption).foregroundStyle(.secondary)
             if let message = model.message { Text(message).font(.callout).foregroundStyle(Color.cleanerWarning).textSelection(.enabled) }
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                LazyVStack(alignment: .leading, spacing: 12) {
                     if let inspection = model.inspection {
                         WorktreeInspectionView(inspection: inspection, blockerRows: model.inspectionBlockerRows, model: model)
                     } else {

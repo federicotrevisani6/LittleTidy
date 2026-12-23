@@ -210,10 +210,12 @@ private struct SmartCareCardNotice: View {
     let fill: Color
 
     var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: symbol).imageScale(.small)
+        Label {
             Text(text).lineLimit(1)
+        } icon: {
+            Image(systemName: symbol).imageScale(.small)
         }
+        .labelIconToTitleSpacing(4)
         .font(.caption.weight(.semibold))
         .foregroundStyle(tint)
         .padding(.horizontal, 8)

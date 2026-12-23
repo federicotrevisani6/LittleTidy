@@ -351,12 +351,14 @@ private struct HoldToUnlockButton: View {
             Capsule()
                 .fill(.white.opacity(0.32))
                 .scaleEffect(x: progress, y: 1, anchor: .leading)
-            HStack(spacing: 6) {
-                Image(systemName: "lock.open")
-                    .font(.caption.weight(.semibold))
+            Label {
                 Text(isPressing ? "Keep holding…" : "Hold to Unlock")
                     .font(.caption.weight(.medium))
+            } icon: {
+                Image(systemName: "lock.open")
+                    .font(.caption.weight(.semibold))
             }
+            .labelIconToTitleSpacing(6)
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
         }

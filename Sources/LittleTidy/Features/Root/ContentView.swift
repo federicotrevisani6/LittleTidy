@@ -86,6 +86,7 @@ struct ContentView: View {
                             Image(systemName: "arrow.down.doc.fill")
                                 .font(.system(size: 48))
                                 .foregroundStyle(Color.accentColor)
+                                .accessibilityHidden(true)
                             Text("Drop folder to scan or application to inspect leftovers")
                                 .font(.headline)
                         }
