@@ -1345,22 +1345,6 @@ final class ScanReviewStore {
         statusMessage = "\(appRoots.count) app folders selected"
     }
 
-    func openFullDiskAccessSettings() {
-        let settingsURLs = [
-            "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles",
-            "x-apple.systempreferences:com.apple.preference.security"
-        ]
-
-        for string in settingsURLs {
-            guard let url = URL(string: string) else {
-                continue
-            }
-            if NSWorkspace.shared.open(url) {
-                return
-            }
-        }
-    }
-
     func startOrCancelScan() {
         if isScanning {
             scanTask?.cancel()

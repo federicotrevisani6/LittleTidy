@@ -216,7 +216,7 @@ private struct PhysicalCleaningPermissionPanel: View {
                     }
                 }
 
-                Text("LittleTidy never logs or stores keystrokes. On macOS 27.3+, this setting may appear under Privacy & Security → System & App Protection Override or Accessibility. If you prefer not to grant it, switch to Standard Lock above.")
+                Text("LittleTidy never logs or stores keystrokes. On macOS 27.3+, this setting is under Privacy & Security → System & App Protection Override. If you prefer not to grant it, switch to Standard Lock above.")
                     .font(.caption)
                     .foregroundStyle(Color.cleanerSecondaryText)
                     .fixedSize(horizontal: false, vertical: true)

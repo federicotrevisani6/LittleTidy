@@ -89,9 +89,14 @@ private struct PermissionGuideItemPanel: View {
                 }
 
                 if item.state != .confirmed {
-                    Button("Open System Settings…") { store.openFullDiskAccessSettings() }
+                    Button("Open System Settings…") { FullDiskAccess.openPrivacySettings() }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
+                    if let hint = FullDiskAccess.settingsHint {
+                        Text(hint)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
         }

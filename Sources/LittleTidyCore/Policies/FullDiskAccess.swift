@@ -227,6 +227,20 @@ public enum FullDiskAccess: Sendable {
         }
     }
 
-    /// URL to open macOS System Settings directly to Privacy & Security -> Full Disk Access.
-    public static let settingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!
+    /// Opens Full Disk Access in System Settings. macOS 27.3 dropped the direct
+    /// link, so there it opens the Privacy & Security list that contains it.
+    public static var settingsURL: URL {
+        if #available(macOS 27.3, *) { return settingsURL(hasDirectLink: false) }
+        return settingsURL(hasDirectLink: true)
+    }
+
+    static func settingsURL(hasDirectLink: Bool) -> URL {
+        URL(string: "x-apple.systempreferences:com.apple.preference.security?" + (hasDirectLink ? "Privacy_AllFiles" : "Privacy"))!
+    }
+
+    /// The step left to the user where the direct link is gone.
+    public static var settingsHint: String? {
+        if #available(macOS 27.3, *) { return "In System Settings, scroll down and choose Full Disk Access." }
+        return nil
+    }
 }

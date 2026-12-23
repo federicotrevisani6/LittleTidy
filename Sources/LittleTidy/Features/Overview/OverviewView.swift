@@ -479,6 +479,11 @@ private struct PermissionBanner: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                if let hint = FullDiskAccess.settingsHint {
+                    Text(hint)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Spacer()

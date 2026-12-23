@@ -50,7 +50,7 @@ Create a GitHub environment named `release`. Adding required reviewers there mak
 Optional repository variables:
 
 - `RELEASE_RUNNER`: a runner label. Default `xcode-27`, GitHub's hosted image with Xcode 27.
-- `RELEASE_XCODE`: the Xcode version to select. Default `27.2`, which reads the JSON project.
+- `RELEASE_XCODE`: the Xcode version to select. Default `27.3`, so releases use the macOS 27.3 SDK.
 
 The project uses Xcode's JSON project format, which needs Xcode 27, so the release job does not run on the plain `macos-26` image. If the hosted image is unavailable or too old for the project, point `RELEASE_RUNNER` at a Mac that has the right Xcode.
 

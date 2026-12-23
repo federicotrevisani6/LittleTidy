@@ -81,7 +81,7 @@ jobs:
     # The project uses Xcode's JSON project format, which needs Xcode 27: the
     # hosted `xcode-27` image provides it. Repository variable RELEASE_RUNNER can
     # point to another runner, for example a self-hosted Mac, and RELEASE_XCODE
-    # selects another Xcode. The default is 27.2, which reads the JSON project.
+    # selects another Xcode. The default is 27.3, so releases use the macOS 27.3 SDK.
     runs-on: ${{ vars.RELEASE_RUNNER || 'xcode-27' }}
     environment: release
     permissions:
@@ -96,7 +96,7 @@ jobs:
       - name: Select Xcode
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: ${{ vars.RELEASE_XCODE || '27.2' }}
+          xcode-version: ${{ vars.RELEASE_XCODE || '27.3' }}
       - name: Show Xcode
         run: xcodebuild -version
 
