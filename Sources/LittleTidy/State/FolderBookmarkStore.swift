@@ -1,4 +1,5 @@
 import Foundation
+import LittleTidyCore
 
 @MainActor
 struct FolderBookmarkStore {
@@ -49,6 +50,9 @@ struct FolderBookmarkStore {
                     relativeTo: nil,
                     bookmarkDataIsStale: &isStale
                 )
+                // Bookmarks follow the folder, and a folder in the Trash is no
+                // longer one to scan. Its approval returns if it is put back.
+                if InstalledAppCheck.isInTrash(url) { return nil }
                 if isStale, let fresh = Self.bookmark(for: url) { renewed[index] = fresh }
                 return url
             } catch {

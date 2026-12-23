@@ -100,7 +100,7 @@ public final class TrashExecutor: @unchecked Sendable {
             guard let snapshot else {
                 return "LittleTidy could not check whether this app is open."
             }
-            return snapshot.isAppRunning(item.sourceURL) ? "This app is open. Quit it and try again." : nil
+            return snapshot.isAppRunning(item.sourceURL) ? "This app or its background helper is open. Quit it and try again." : nil
         }
         if let app = item.owningAppURL, fileManager.fileExists(atPath: app.path) {
             return "Kept because \(app.deletingPathExtension().lastPathComponent) was not removed."

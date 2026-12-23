@@ -280,6 +280,54 @@ struct ScanReviewStorePowerReviewTests {
         #expect(!FileManager.default.fileExists(atPath: file.path))
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func openAppIsReportedOnceAndRetryReplacesItsRows() async throws {
+        let root = try makeFolder(named: "OpenApp", files: 1)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = root.appendingPathComponent("Demo.app", isDirectory: true)
+        let program = app.appendingPathComponent("Contents/MacOS/Demo")
+        try FileManager.default.createDirectory(at: program.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("program".utf8).write(to: program)
+        let item = reviewItem(title: "Demo", category: .unusedApp, confidence: .high, plannedURL: app.path)
+        let store = makeStore(items: [item], scanRoots: [root])
+        store.deletionMode = .permanentDelete
+        store.setSelection(for: item, isSelected: true)
+
+        // This test holds the program open, as a running app would.
+        let handle = try FileHandle(forReadingFrom: program)
+        store.executeCleanup()
+        while store.isCleaning { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(store.cleanupReportItems.map(\.status) == [.failed])
+        #expect(store.cleanupResultMessage == nil)
+        #expect(store.cleanupErrorMessage != nil)
+        #expect(FileManager.default.fileExists(atPath: program.path))
+
+        try handle.close()
+        store.retryFailedCleanup()
+        while store.isCleaning { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(store.cleanupReportItems.map(\.status) == [.deleted])
+        #expect(!FileManager.default.fileExists(atPath: app.path))
+    }
+
+    @Test
+    func approvedFolderInTheTrashIsNotScanned() throws {
+        let suiteName = "LittleTidyTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let base = try makeFolder(named: "Base", files: 0)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let approved = base.appendingPathComponent("Approved", isDirectory: true)
+        let trash = base.appendingPathComponent(".Trash", isDirectory: true)
+        for url in [approved, trash] { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
+        let bookmarks = FolderBookmarkStore(userDefaults: defaults)
+        bookmarks.saveScanRoots([approved])
+
+        try FileManager.default.moveItem(at: approved, to: trash.appendingPathComponent("Approved"))
+        #expect(bookmarks.restoredScanRoots(fallback: []).isEmpty)
+        try FileManager.default.moveItem(at: trash.appendingPathComponent("Approved"), to: approved)
+        #expect(bookmarks.restoredScanRoots(fallback: []).map(\.lastPathComponent) == ["Approved"])
+    }
+
     @Test
     func renamedApprovedFolderStaysApproved() throws {
         let suiteName = "LittleTidyTests.\(UUID().uuidString)"

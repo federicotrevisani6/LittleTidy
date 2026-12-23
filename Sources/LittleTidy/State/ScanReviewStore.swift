@@ -996,7 +996,11 @@ final class ScanReviewStore {
     }
 
     private func execute(plan: TrashPlan, preservingReport: Bool = false) {
-        let existingReportItems = preservingReport ? cleanupReportItems : []
+        // A retry replaces the earlier rows of the files it tries again.
+        let plannedPaths = Set(plan.items.map { $0.sourceURL.standardizedFileURL.path })
+        let existingReportItems = preservingReport
+            ? cleanupReportItems.filter { !plannedPaths.contains($0.sourceURL.standardizedFileURL.path) }
+            : []
         let mode = deletionMode
         isCleaning = true
         cleanupResultMessage = nil
@@ -1026,11 +1030,14 @@ final class ScanReviewStore {
             let deletedCount = result.trashed.count - inTrash.count
             var parts: [String] = []
             if deletedCount > 0 { parts.append("\(deletedCount) permanently deleted") }
-            if !inTrash.isEmpty || deletedCount == 0 { parts.append("\(inTrash.count) moved to Trash") }
+            if !inTrash.isEmpty { parts.append("\(inTrash.count) moved to Trash") }
+            if parts.isEmpty { parts.append("Nothing removed") }
             parts.append("\(result.skipped.count) skipped")
             let summary = parts.joined(separator: ", ") + "."
             self.cleanupErrorMessage = result.failed.isEmpty ? nil : "\(result.failed.count) items could not be removed. The report says why."
-            self.cleanupResultMessage = preservingReport ? "Retry complete: \(summary)" : summary
+            // With failures and nothing removed, the error alone says it.
+            let onlyFailures = result.trashed.isEmpty && !result.failed.isEmpty
+            self.cleanupResultMessage = onlyFailures ? nil : preservingReport ? "Retry complete: \(summary)" : summary
             self.statusMessage = preservingReport ? "Cleanup retry complete" : "Cleanup complete"
             self.manualReviewConfirmed = false
             self.recordCleanupHistory(from: newReportItems)

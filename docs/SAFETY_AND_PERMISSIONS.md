@@ -141,7 +141,7 @@ try fileManager.trashItem(at: url, resultingItemURL: &resultingURL)
 ### 4.3 Emptying the Trash (separate from the toggle)
 - The Smart Care Trash card can empty the user's own `~/.Trash`. This is permanent and is independent of `allowPermanentDeletion`: the toggle neither enables nor disables it, and emptying never changes the toggle.
 - It has its own confirmation sheet stating item count, size and that it cannot be undone. Items LittleTidy moved to the Trash in its last cleanup are listed first, because they are the user's only undo for that run.
-- Only the items in the list the user confirmed are removed, matched by name and file identity. Anything that reaches the Trash later is kept and reported.
+- Only the items in the list the user confirmed are removed, matched by name and file identity. Anything that reaches the Trash later, or whose size changed since, is kept and reported.
 - Only direct children of `~/.Trash` are removed. Symlinks are removed as links and never followed. External volumes' `.Trashes` are never read or modified.
 - Fail-closed: without an open-file snapshot nothing is removed. Items with open files, locked items and items owned by another account are skipped and reported. No elevation is requested.
 - Implemented in `TrashEmptier`; this is the single exception to the Trash-first rule.

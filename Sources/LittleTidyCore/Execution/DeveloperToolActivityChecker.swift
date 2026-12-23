@@ -217,17 +217,21 @@ public actor DeveloperToolActivityChecker: DeveloperToolActivityChecking {
 }
 
 extension OpenFileSnapshot {
-    /// Whether an app's own program is running. Widgets and other extensions
-    /// are ignored: macOS keeps them alive with the app closed, and the user
-    /// has no way to quit them.
+    /// Whether an app's own program, or a helper app inside it, is running.
+    /// Widgets, extensions and XPC services are ignored: macOS keeps them alive
+    /// with the app closed, and the user has no way to quit them.
     func isAppRunning(_ app: URL) -> Bool {
         let root = KernelPath.canonical(app.standardizedFileURL.path)
         return paths.contains { path in
-            if path.hasPrefix(root + "/Contents/MacOS/") { return true }
-            // iPhone and iPad apps keep their program in Wrapper/Name.app/.
-            guard path.hasPrefix(root + "/Wrapper/") else { return false }
+            guard path.hasPrefix(root + "/") else { return false }
             let parts = path.dropFirst(root.count + 1).split(separator: "/")
-            return parts.count == 3 && parts[1].hasSuffix(".app")
+            if parts.contains(where: { $0.hasSuffix(".appex") || $0.hasSuffix(".xpc") }) { return false }
+            // The app's own program, or that of a helper such as a login item.
+            if parts.starts(with: ["Contents", "MacOS"]) { return true }
+            if let helper = parts.lastIndex(where: { $0.hasSuffix(".app") }),
+               parts[(helper + 1)...].starts(with: ["Contents", "MacOS"]) { return true }
+            // iPhone and iPad apps keep their program in Wrapper/Name.app/.
+            return parts.count == 3 && parts[0] == "Wrapper" && parts[1].hasSuffix(".app")
         }
     }
 }

@@ -265,6 +265,15 @@ struct AppRemovalTests {
         #expect(!FileManager.default.fileExists(atPath: data.path))
     }
 
+    @Test("a login item counts as open, its own extensions do not")
+    func loginItem() {
+        let app = URL(fileURLWithPath: "/Applications/Bar.app")
+        let helper = "/Applications/Bar.app/Contents/Library/LoginItems/H.app/Contents/"
+        #expect(OpenFileSnapshot(paths: [helper + "MacOS/H"]).isAppRunning(app))
+        #expect(!OpenFileSnapshot(paths: [helper + "PlugIns/W.appex/Contents/MacOS/W"]).isAppRunning(app))
+        #expect(!OpenFileSnapshot(paths: ["/Applications/Bar.app/Contents/Resources/icon.icns"]).isAppRunning(app))
+    }
+
     @Test("an iPad app counts as open through its wrapped program")
     func wrappedApp() {
         let app = URL(fileURLWithPath: "/Applications/Pad.app")

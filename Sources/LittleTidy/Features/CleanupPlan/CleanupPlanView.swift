@@ -614,6 +614,7 @@ private struct CleanupReportView: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                    .labelsHidden()
                     .controlSize(.small)
                     .frame(maxWidth: 280)
                     Button {

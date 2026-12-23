@@ -125,7 +125,7 @@ private struct TrashEmptyResultView: View {
                         .foregroundStyle(Color.cleanerSecondaryText)
                 }
                 if !result.keptUnlisted.isEmpty {
-                    Text("\(result.keptUnlisted.count) kept: moved to the Trash after this list was made.")
+                    Text("\(result.keptUnlisted.count) kept: added or changed after this list was made.")
                         .font(.callout)
                         .foregroundStyle(Color.cleanerSecondaryText)
                 }

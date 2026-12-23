@@ -51,7 +51,7 @@ public struct TrashEmptyResult: Equatable, Sendable {
     public let skipped: [Skipped]
     public let failed: [Skipped]
     public let bytesRemoved: Int64
-    /// In the Trash now but not in the list the user confirmed.
+    /// In the Trash now but not in the list the user confirmed, or changed since.
     public let keptUnlisted: [URL]
     /// Set when nothing was attempted because a safety check could not run.
     public let blockedReason: String?
@@ -115,7 +115,7 @@ public struct TrashEmptier: Sendable {
     }
 
     /// Removes only what `confirmed` lists. Anything that reached the Trash
-    /// since then stays, even under the name of a listed item.
+    /// since then stays, even under the name of a listed item or inside one.
     public func empty(confirmed: TrashEmptyPreview) async -> TrashEmptyResult {
         guard let snapshot = await snapshotProvider() else {
             return TrashEmptyResult(
@@ -139,15 +139,16 @@ public struct TrashEmptier: Sendable {
         var failed: [TrashEmptyResult.Skipped] = []
         var bytes: Int64 = 0
         var keptUnlisted: [URL] = []
-        let confirmedIdentities = Dictionary(
-            confirmed.items.map { ($0.url.lastPathComponent, $0.identity) },
+        let confirmedItems = Dictionary(
+            confirmed.items.map { ($0.url.lastPathComponent, $0) },
             uniquingKeysWith: { first, _ in first }
         )
 
         for child in children {
             if Task.isCancelled { break }
             guard let identity = TrashEmptyItem.FileIdentity(of: child),
-                  confirmedIdentities[child.lastPathComponent] == identity else {
+                  let confirmedItem = confirmedItems[child.lastPathComponent],
+                  confirmedItem.identity == identity else {
                 keptUnlisted.append(child)
                 continue
             }
@@ -161,6 +162,12 @@ public struct TrashEmptier: Sendable {
                 }
                 continue
             }
+            // A different size means something was added to it or changed.
+            let size = Self.allocatedBytes(at: child)
+            guard size == confirmedItem.bytes else {
+                keptUnlisted.append(child)
+                continue
+            }
             if snapshot.containsPath(within: child) {
                 skipped.append(.init(url: child, reason: "An app has files open inside this item."))
                 continue
@@ -170,7 +177,6 @@ public struct TrashEmptier: Sendable {
                 skipped.append(.init(url: child, reason: "Needs administrator rights: \(obstacles.explanation)."))
                 continue
             }
-            let size = Self.allocatedBytes(at: child)
             do {
                 try FileManager.default.removeItem(at: child)
                 removed.append(child)

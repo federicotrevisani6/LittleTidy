@@ -76,6 +76,8 @@ struct TrashEmptierTests {
         let replaced = trash.appendingPathComponent("replaced.txt")
         try Data("old".utf8).write(to: listed)
         try Data("old".utf8).write(to: replaced)
+        let folder = trash.appendingPathComponent("folder", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let emptier = TrashEmptier(trashURL: trash) { OpenFileSnapshot(paths: []) }
         let preview = try emptier.preview()
 
@@ -87,9 +89,12 @@ struct TrashEmptierTests {
         try FileManager.default.removeItem(at: replaced)
         try FileManager.default.moveItem(at: newer, to: replaced)
 
+        try Data(repeating: 1, count: 20_000).write(to: folder.appendingPathComponent("added.bin"))
+
         let result = await emptier.empty(confirmed: preview)
         #expect(result.removed.map(\.lastPathComponent) == ["listed.txt"])
-        #expect(Set(result.keptUnlisted.map(\.lastPathComponent)) == ["late.txt", "replaced.txt"])
+        #expect(Set(result.keptUnlisted.map(\.lastPathComponent)) == ["late.txt", "replaced.txt", "folder"])
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("added.bin").path))
         #expect(FileManager.default.fileExists(atPath: late.path))
         #expect(FileManager.default.fileExists(atPath: replaced.path))
     }
