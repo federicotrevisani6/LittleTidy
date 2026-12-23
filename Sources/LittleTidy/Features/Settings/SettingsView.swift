@@ -651,6 +651,7 @@ private struct DeletionSafetySettingsTab: View {
     @State private var droppedURLsToForceDelete: [URL] = []
     @State private var showingForceDeleteConfirmation = false
     @State private var forceDeleteResultMessage: String?
+    @State private var forceDeleteHadProblems = false
     @State private var isForceDeleteTargeted = false
 
     var body: some View {
@@ -686,9 +687,9 @@ private struct DeletionSafetySettingsTab: View {
             }
 
             Section {
-                Toggle("Allow Permanent Deletion in Deep Cleaning & Git Worktrees", isOn: $prefsModel.allowPermanentDeletion)
+                Toggle("Allow Permanent Deletion in Deep Cleaning, Git Worktrees & Force Delete", isOn: $prefsModel.allowPermanentDeletion)
                     .disabled(prefsModel.deletionMode == .permanentDelete)
-                Text("Enables the opt-in permanent delete option in Deep Cleaning Mode and Git worktree removal. Regular scans still follow your default deletion mode above.")
+                Text("Enables the opt-in permanent delete option in Deep Cleaning Mode, Git worktree removal, and the Force Delete tool below. Regular scans still follow your default deletion mode above.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } header: {
@@ -698,7 +699,9 @@ private struct DeletionSafetySettingsTab: View {
             Section {
                 DisclosureGroup("Instant Force Delete Tool (Bypass Trash)", isExpanded: $showForceDeleteTool) {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Drop stubborn files or directories here to immediately force delete them without placing them in the Trash:")
+                        Text(prefsModel.allowPermanentDeletion
+                            ? "Drop files or folders here to delete them immediately, without the Trash. Items that are open or protected are kept."
+                            : "Turn on Allow Permanent Deletion above to use this tool.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
 
@@ -731,6 +734,7 @@ private struct DeletionSafetySettingsTab: View {
                             .padding(12)
                         }
                         .frame(height: 64)
+                        .disabled(!prefsModel.allowPermanentDeletion)
                         .onDrop(of: [.fileURL], isTargeted: $isForceDeleteTargeted) { providers in
                             handleDropForForceDelete(providers: providers)
                         }
@@ -738,7 +742,7 @@ private struct DeletionSafetySettingsTab: View {
                         if let message = forceDeleteResultMessage {
                             Text(message)
                                 .font(.caption)
-                                .foregroundStyle(Color.cleanerSuccess)
+                                .foregroundStyle(forceDeleteHadProblems ? Color.cleanerWarning : Color.cleanerSuccess)
                         }
                     }
                     .padding(.top, 6)
@@ -792,6 +796,7 @@ private struct DeletionSafetySettingsTab: View {
     }
 
     private func handleDropForForceDelete(providers: [NSItemProvider]) -> Bool {
+        guard prefsModel.allowPermanentDeletion else { return false }
         Task { @MainActor in
             var urls: [URL] = []
             for provider in providers {
@@ -813,13 +818,17 @@ private struct DeletionSafetySettingsTab: View {
     }
 
     private func executeImmediateForceDelete(urls: [URL]) {
-        Task { @MainActor in
-            let executor = TrashExecutor()
-            let result = await Task.detached(priority: .userInitiated) {
-                executor.forceDelete(urls: urls)
-            }.value
-
-            forceDeleteResultMessage = "Permanently deleted \(result.trashed.count) item(s) (\(result.skipped.count) skipped)."
+        let allowed = prefsModel.allowPermanentDeletion
+        Task {
+            let result = await DeepCleaningExecutor(pickedItems: urls).execute(
+                entries: urls.map { StorageFolderEntry(path: $0.path, kind: .unclassified, canExplore: false) },
+                deletionMode: .permanentDelete,
+                allowPermanentDeletion: allowed
+            )
+            let kept = result.skipped + result.failed
+            forceDeleteHadProblems = !kept.isEmpty
+            forceDeleteResultMessage = (["Permanently deleted \(result.removed.count) of \(urls.count) items."]
+                + kept.map { "\($0.name) was kept: \($0.message)" }).joined(separator: "\n")
             droppedURLsToForceDelete = []
         }
     }

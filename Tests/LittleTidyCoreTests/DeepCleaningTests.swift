@@ -56,6 +56,59 @@ struct DeepCleaningTests {
         #expect(!symlink.canStageForDeletion)
     }
 
+    @Test("Folders that contain protected data are blocked, and their unrelated children are not")
+    func blocksAncestorsOfProtectedData() {
+        let home = URL(fileURLWithPath: "/Users/tester")
+        func canStage(_ path: String) -> Bool {
+            DeepCleaningPolicy.assess(url: URL(fileURLWithPath: path), kind: .unclassified, isSymlink: false, home: home).canStageForDeletion
+        }
+
+        for path in ["/Users", "/Users/tester", "/Users/tester/Library", "/Users/tester/Library/Developer",
+                     "/Users/tester/Library/Caches", "/Library/Developer", "/opt", "/var/db/receipts", "/private/var/db/receipts"] {
+            #expect(!canStage(path), "\(path)")
+        }
+        for path in ["/Users/tester/Library/Caches/com.example", "/Users/tester/Projects", "/Users/tester/Library/Developer/Xcode"] {
+            #expect(canStage(path), "\(path)")
+        }
+    }
+
+    @Test("Force Delete needs the opt-in and keeps open, protected, linked, and Xcode-owned items")
+    func forceDeleteGuards() async throws {
+        let home = try TemporaryDirectory().url
+        func make(_ relative: String) throws -> URL {
+            let url = home.appendingPathComponent(relative, isDirectory: true)
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: url.appendingPathComponent("data"))
+            return url
+        }
+        let idle = try make("Idle")
+        let busy = try make("Busy")
+        let simulator = try make("Library/Developer/CoreSimulator/Devices/ABC")
+        let archives = try make("Library/Developer/Xcode/Archives")
+        let link = home.appendingPathComponent("Link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: busy)
+        let picked = [idle, busy, simulator, archives, link]
+        let entries = picked.map { StorageFolderEntry(path: $0.path, kind: .unclassified, canExplore: false) }
+        let executor = DeepCleaningExecutor(
+            pickedItems: picked,
+            home: home,
+            openFileSnapshotProvider: { OpenFileSnapshot(paths: [busy.appendingPathComponent("data").path]) },
+            isXcodeRunning: { true }
+        )
+
+        let refused = await executor.execute(entries: entries, deletionMode: .permanentDelete, allowPermanentDeletion: false)
+        #expect(refused.removed.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: idle.path))
+
+        let result = await executor.execute(entries: entries, deletionMode: .permanentDelete, allowPermanentDeletion: true)
+        #expect(result.removed.map(\.name) == ["Idle"])
+        #expect(result.skipped.count == 4)
+        #expect(!FileManager.default.fileExists(atPath: idle.path))
+        for kept in [busy, simulator, archives, link] {
+            #expect(FileManager.default.fileExists(atPath: kept.path), "\(kept.lastPathComponent)")
+        }
+    }
+
     @Test("Classifies hidden dotfiles, app data, preferences, and open files with specific warnings")
     func classifiesRisksAndOpenProcessWarnings() {
         let home = URL(fileURLWithPath: "/Users/tester")

@@ -304,8 +304,8 @@ struct DeveloperStorageTests {
         #expect(calls.last?.arguments == ["simctl", "delete", "DEVICE-REVIEW"])
     }
 
-    @Test("cleanup blocks a reviewed simulator that became booted")
-    func blocksReviewedSimulatorAfterBoot() async throws {
+    @Test("cleanup blocks a reviewed simulator that is no longer shut down", arguments: ["Booted", "Booting", "Shutting Down", "Creating"])
+    func blocksReviewedSimulatorAfterBoot(state: String) async throws {
         let deviceJSON = Data(
             """
             {
@@ -314,7 +314,7 @@ struct DeveloperStorageTests {
                   {
                     "name": "Reviewed iPhone",
                     "udid": "DEVICE-REVIEW",
-                    "state": "Booted",
+                    "state": "\(state)",
                     "isAvailable": true
                   }
                 ]
@@ -431,13 +431,13 @@ struct DeveloperStorageTests {
         )
     }
 
-    @Test("cleanup blocks every developer storage operation while Xcode is running")
+    @Test("cleanup blocks data that needs Xcode closed while Xcode is running")
     func blocksCleanupWhileXcodeRuns() async throws {
         let root = try TemporaryDirectory().url
-        let derivedData = root.appendingPathComponent("DerivedData", isDirectory: true)
-        try FileManager.default.createDirectory(at: derivedData, withIntermediateDirectories: true)
-        let decision = DeveloperStoragePolicy().decision(for: .derivedData)
-        let item = makeItem(id: "derived", category: .derivedData, url: derivedData, decision: decision)
+        let support = root.appendingPathComponent("18.4", isDirectory: true)
+        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+        let decision = DeveloperStoragePolicy().decision(for: .deviceSupport)
+        let item = makeItem(id: "support", category: .deviceSupport, url: support, decision: decision)
 
         let result = await DeveloperStorageCleanupExecutor(
             activityChecker: FixedToolActivityChecker(isRunning: true)
@@ -445,7 +445,7 @@ struct DeveloperStorageTests {
 
         #expect(result.items.first?.status == .skipped)
         #expect(result.items.first?.message.contains("Quit Xcode") == true)
-        #expect(FileManager.default.fileExists(atPath: derivedData.path))
+        #expect(FileManager.default.fileExists(atPath: support.path))
     }
 
     @Test("cleanup stops remaining operations when Xcode opens during a batch")
@@ -455,10 +455,10 @@ struct DeveloperStorageTests {
         let second = root.appendingPathComponent("Second", isDirectory: true)
         try FileManager.default.createDirectory(at: first, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: second, withIntermediateDirectories: true)
-        let decision = DeveloperStoragePolicy().decision(for: .derivedData)
+        let decision = DeveloperStoragePolicy().decision(for: .deviceSupport)
         let items = [
-            makeItem(id: "first", category: .derivedData, url: first, decision: decision),
-            makeItem(id: "second", category: .derivedData, url: second, decision: decision)
+            makeItem(id: "first", category: .deviceSupport, url: first, decision: decision),
+            makeItem(id: "second", category: .deviceSupport, url: second, decision: decision)
         ]
 
         let result = await DeveloperStorageCleanupExecutor(
@@ -548,6 +548,10 @@ private struct FixedToolActivityChecker: DeveloperToolActivityChecking {
     func isXcodeRunning() async -> Bool {
         isRunning
     }
+
+    func openFileSnapshot() async -> OpenFileSnapshot? {
+        OpenFileSnapshot(paths: ["/unrelated"])
+    }
 }
 
 private actor SequencedToolActivityChecker: DeveloperToolActivityChecking {
@@ -559,5 +563,9 @@ private actor SequencedToolActivityChecker: DeveloperToolActivityChecking {
 
     func isXcodeRunning() async -> Bool {
         states.isEmpty ? true : states.removeFirst()
+    }
+
+    func openFileSnapshot() async -> OpenFileSnapshot? {
+        OpenFileSnapshot(paths: ["/unrelated"])
     }
 }

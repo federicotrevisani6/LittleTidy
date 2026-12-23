@@ -41,6 +41,49 @@ public struct OpenFileEntry: Equatable, Hashable, Sendable {
     }
 }
 
+/// The spelling the kernel, and so `lsof`, uses for a path. Foundation drops
+/// the `/private` prefix of `/private/var`, `/private/tmp` and `/private/etc`.
+enum KernelPath {
+    static func canonical(_ path: String) -> String {
+        for alias in ["/var", "/tmp", "/etc"] where path == alias || path.hasPrefix(alias + "/") {
+            return "/private" + path
+        }
+        return path
+    }
+
+    /// Undoes the escapes `lsof` writes for bytes it does not consider
+    /// printable, such as `\\xcc\\x81` for an accent. Which ones it escapes
+    /// depends on the locale, and an app started from Finder has none.
+    static func decodingLsofEscapes(_ value: String) -> String {
+        guard value.utf8.contains(UInt8(ascii: "\\")) else { return value }
+        let bytes = Array(value.utf8)
+        let simple: [UInt8: UInt8] = [
+            UInt8(ascii: "\\"): UInt8(ascii: "\\"), UInt8(ascii: "n"): 0x0A, UInt8(ascii: "t"): 0x09,
+            UInt8(ascii: "r"): 0x0D, UInt8(ascii: "b"): 0x08, UInt8(ascii: "f"): 0x0C
+        ]
+        var decoded: [UInt8] = []
+        var index = 0
+        while index < bytes.count {
+            if bytes[index] == UInt8(ascii: "\\"), index + 1 < bytes.count {
+                if bytes[index + 1] == UInt8(ascii: "x"), index + 3 < bytes.count,
+                   let byte = UInt8(String(decoding: bytes[(index + 2)...(index + 3)], as: UTF8.self), radix: 16) {
+                    decoded.append(byte)
+                    index += 4
+                    continue
+                }
+                if let byte = simple[bytes[index + 1]] {
+                    decoded.append(byte)
+                    index += 2
+                    continue
+                }
+            }
+            decoded.append(bytes[index])
+            index += 1
+        }
+        return String(decoding: decoded, as: UTF8.self)
+    }
+}
+
 /// A point-in-time list of open file paths, used to decide whether a single
 /// project's build data or a Simulator device is in use while Xcode runs.
 public struct OpenFileSnapshot: Equatable, Sendable {
@@ -48,13 +91,12 @@ public struct OpenFileSnapshot: Equatable, Sendable {
     public let entries: [OpenFileEntry]
 
     public init(paths: [String]) {
-        self.paths = paths
-        self.entries = paths.map { OpenFileEntry(path: $0) }
+        self.init(entries: paths.map { OpenFileEntry(path: $0) })
     }
 
     public init(entries: [OpenFileEntry]) {
-        self.entries = entries
-        self.paths = entries.map(\.path)
+        self.entries = entries.map { OpenFileEntry(path: KernelPath.canonical($0.path), process: $0.process) }
+        self.paths = self.entries.map(\.path)
     }
 
     /// Parses `lsof -F pcn` (or `-F n`) output, where `p` starts a process
@@ -81,12 +123,16 @@ public struct OpenFileSnapshot: Equatable, Sendable {
                     nil
                 }
                 parsedEntries.append(OpenFileEntry(path: value, process: process))
+                // A backslash can also be part of the name, so keep both readings.
+                let decoded = KernelPath.decodingLsofEscapes(value)
+                if decoded != value {
+                    parsedEntries.append(OpenFileEntry(path: decoded, process: process))
+                }
             default:
                 continue
             }
         }
-        self.entries = parsedEntries
-        self.paths = parsedEntries.map(\.path)
+        self.init(entries: parsedEntries)
     }
 
     public func containsPath(within url: URL) -> Bool {
@@ -111,7 +157,7 @@ public struct OpenFileSnapshot: Equatable, Sendable {
     }
 
     private static func normalizedBounds(for url: URL) -> (root: String, prefix: String) {
-        let root = url.standardizedFileURL.resolvingSymlinksInPath().path
+        let root = KernelPath.canonical(url.standardizedFileURL.resolvingSymlinksInPath().path)
         let prefix = root.hasSuffix("/") ? root : root + "/"
         return (root, prefix)
     }

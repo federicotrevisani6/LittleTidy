@@ -86,8 +86,8 @@ also finds duplicate files, large files, unused apps, and caches.
   last-used date (Spotlight metadata with filesystem fallback). System and Apple
   apps are never recommended for removal.
 - **App & developer cache cleanup** for regenerable caches: per-app
-  `~/Library/Caches`, Xcode DerivedData, and dev-tool caches (npm, Yarn, pip,
-  Gradle). Everything here is rebuilt automatically by its owning tool, and
+  `~/Library/Caches` and dev-tool caches (npm, Yarn, pip, Gradle). Xcode
+  DerivedData and Homebrew are in Developer Storage. Caches in use are kept. Everything here is rebuilt automatically by its owning tool, and
   removal stays Trash-only.
 - **Deep uninstall (opt-in)** for unused apps: locates related app data by
   *exact bundle identifier* (Application Support, Caches, Containers,

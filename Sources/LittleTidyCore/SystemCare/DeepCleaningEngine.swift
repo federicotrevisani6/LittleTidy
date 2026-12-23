@@ -75,7 +75,7 @@ public enum DeepCleaningPolicy {
     ]
 
     public static func isSystemProtectedPath(_ path: String) -> Bool {
-        let normalized = normalize(path)
+        let normalized = canonical(path)
         if normalized == "/" { return true }
         return blockedSystemPrefixes.contains { prefix in
             normalized == prefix || normalized.hasPrefix(prefix + "/")
@@ -88,17 +88,49 @@ public enum DeepCleaningPolicy {
 
     public static func isCoreSimulatorPath(_ path: String) -> Bool {
         let components = URL(fileURLWithPath: path).standardizedFileURL.pathComponents
-        return components.contains("CoreSimulator")
+        return components.contains("CoreSimulator") || components.contains("XCTestDevices")
+    }
+
+    /// Names the protected data inside `path`. Removing a folder removes
+    /// everything in it, so a parent is as protected as what it holds.
+    public static func protectedContents(of path: String, home: URL) -> String? {
+        let candidate = canonical(path)
+        let homePath = canonical(home.path)
+        if candidate == homePath { return "your home folder" }
+        let developer = homePath + "/Library/Developer"
+        let locations: [(path: String, name: String)] = [
+            (developer + "/CoreSimulator", "Simulator data"),
+            (developer + "/XCTestDevices", "XCTest simulators"),
+            (developer + "/CoreDevice", "mounted device files"),
+            (homePath + "/Library/Caches/Homebrew", "Homebrew downloads"),
+            (homePath, "your home folder"),
+            ("/Library/Developer/CoreSimulator", "Simulator data"),
+            ("/opt/homebrew", "Homebrew")
+        ] + blockedSystemPrefixes.map { ($0, "macOS system files") }
+        return locations.first { $0.path.hasPrefix(candidate + "/") }?.name
+    }
+
+    /// Data Xcode owns as a whole. One project's DerivedData folder is not in
+    /// this list: the open-file check is enough for it.
+    public static func requiresXcodeQuit(_ path: String, home: URL) -> Bool {
+        let candidate = canonical(path)
+        let library = canonical(home.path) + "/Library"
+        let xcode = library + "/Developer/Xcode"
+        if candidate.hasPrefix(xcode + "/DerivedData/") { return false }
+        return candidate.hasPrefix(library + "/Caches/com.apple.dt.")
+            || [xcode, library + "/Caches/org.swift.swiftpm"].contains {
+                candidate == $0 || candidate.hasPrefix($0 + "/") || $0.hasPrefix(candidate + "/")
+            }
     }
 
     public static func isHomebrewManagedPath(_ path: String, home: URL) -> Bool {
-        let normalized = normalize(path)
+        let normalized = canonical(path)
         let managedRoots = [
             "/opt/homebrew",
             "/usr/local/Cellar",
             "/usr/local/Caskroom",
             "/usr/local/Homebrew",
-            normalize(home.appendingPathComponent("Library/Caches/Homebrew").path)
+            canonical(home.path) + "/Library/Caches/Homebrew"
         ]
         return managedRoots.contains { root in
             normalized == root || normalized.hasPrefix(root + "/")
@@ -186,6 +218,18 @@ public enum DeepCleaningPolicy {
             )
         }
 
+        if let contents = protectedContents(of: normalizedPath, home: home) {
+            return DeepCleaningAssessment(
+                path: normalizedPath,
+                name: name,
+                risk: .blocked,
+                isHidden: isHidden,
+                warnings: ["Contains \(contents), which LittleTidy protects. Open this folder and choose items inside it."],
+                hasOpenFiles: hasOpenFiles,
+                blockingProcesses: processes
+            )
+        }
+
         if isSymlink {
             return DeepCleaningAssessment(
                 path: normalizedPath,
@@ -270,6 +314,11 @@ public enum DeepCleaningPolicy {
         return labels.joined(separator: ", ")
     }
 
+    /// Normalized and spelled as the kernel spells it, for comparisons only.
+    private static func canonical(_ path: String) -> String {
+        KernelPath.canonical(normalize(path))
+    }
+
     private static func normalize(_ path: String) -> String {
         var result = URL(fileURLWithPath: path).standardizedFileURL.path
         while result.count > 1, result.hasSuffix("/") {
@@ -351,11 +400,13 @@ public struct DeepCleaningExecutionResult: Sendable, Equatable {
 /// - Approved root boundary with zero symlink traversal or parent symlink swap
 /// - Hard blocks on `/System`, `/usr`, `/bin`, `/sbin`, `CoreDevice`, `CoreSimulator`, Homebrew
 /// - Mandatory fresh `lsof` open-file snapshot (nil snapshot blocks the batch; open files skip with process + PID)
+/// - Folders that contain any of those are blocked too, and data Xcode owns waits until Xcode quits
 /// - Trash-first default; permanent delete only when explicitly permitted by Settings opt-in
 public actor DeepCleaningExecutor {
     private let allowedRoots: [URL]
     private let home: URL
     private let openFileSnapshotProvider: @Sendable () async -> OpenFileSnapshot?
+    private let isXcodeRunning: @Sendable () async -> Bool
     private let fileManager = FileManager.default
 
     public init(
@@ -363,11 +414,37 @@ public actor DeepCleaningExecutor {
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
         openFileSnapshotProvider: @escaping @Sendable () async -> OpenFileSnapshot? = {
             await DeveloperToolActivityChecker().openFileSnapshot()
+        },
+        isXcodeRunning: @escaping @Sendable () async -> Bool = {
+            await DeveloperToolActivityChecker().isXcodeRunning()
         }
     ) {
         self.allowedRoots = allowedRoots.map(\.standardizedFileURL)
         self.home = home.standardizedFileURL
         self.openFileSnapshotProvider = openFileSnapshotProvider
+        self.isXcodeRunning = isXcodeRunning
+    }
+
+    /// For items the user picked one by one, anywhere on disk. The folder that
+    /// holds each item is its approved root, so nothing else is reachable.
+    public init(
+        pickedItems: [URL],
+        home: URL = FileManager.default.homeDirectoryForCurrentUser,
+        openFileSnapshotProvider: @escaping @Sendable () async -> OpenFileSnapshot? = {
+            await DeveloperToolActivityChecker().openFileSnapshot()
+        },
+        isXcodeRunning: @escaping @Sendable () async -> Bool = {
+            await DeveloperToolActivityChecker().isXcodeRunning()
+        }
+    ) {
+        self.init(
+            // Shortest first, so a picked folder is never mistaken for a root.
+            allowedRoots: pickedItems.map { $0.standardizedFileURL.deletingLastPathComponent() }
+                .sorted { $0.path.count < $1.path.count },
+            home: home,
+            openFileSnapshotProvider: openFileSnapshotProvider,
+            isXcodeRunning: isXcodeRunning
+        )
     }
 
     public func execute(
@@ -481,6 +558,36 @@ public actor DeepCleaningExecutor {
                     trashPath: nil
                 ))
                 continue
+            }
+
+            if DeepCleaningPolicy.requiresXcodeQuit(url.path, home: home), await isXcodeRunning() {
+                results.append(DeepCleaningItemResult(
+                    path: url.path,
+                    name: entry.name,
+                    bytes: bytes,
+                    status: .skipped,
+                    message: "Quit Xcode before removing this item.",
+                    movedToTrash: false,
+                    trashPath: nil
+                ))
+                continue
+            }
+
+            if deletionMode == .permanentDelete {
+                // Refuse up front rather than delete part of the item.
+                let obstacles = DeletionPreflight.obstacles(at: url)
+                guard obstacles.isEmpty else {
+                    results.append(DeepCleaningItemResult(
+                        path: url.path,
+                        name: entry.name,
+                        bytes: bytes,
+                        status: .failed,
+                        message: "Not deleted: \(obstacles.explanation), which only an administrator can delete.",
+                        movedToTrash: false,
+                        trashPath: nil
+                    ))
+                    continue
+                }
             }
 
             do {

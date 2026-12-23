@@ -314,8 +314,15 @@ struct OrphanLeftoverTests {
         }
     }
 
-    private func analyzer(_ f: Fixture, running: Set<String> = [], spotlight: [URL]? = []) -> OrphanLeftoverAnalyzer {
+    private func analyzer(_ f: Fixture, running: Set<String> = [], spotlight: [URL]? = [URL(fileURLWithPath: "/System/Applications/Calculator.app")]) -> OrphanLeftoverAnalyzer {
         OrphanLeftoverAnalyzer(home: f.home, appRoots: [f.apps], runningBundleIDs: { running }, spotlightApps: { spotlight })
+    }
+
+    @Test func anEmptySpotlightAnswerListsNothing() async throws {
+        let f = try fixture()
+        try leftover(f, folder: "Application Support", name: "com.gone.tool")
+        let result = try await analyzer(f, spotlight: []).analyze()
+        #expect(result.items.isEmpty)
     }
 
     @Test func anIdWithNoInstalledAppIsListedWithItsEvidence() async throws {

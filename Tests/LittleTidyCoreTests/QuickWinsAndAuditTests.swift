@@ -556,7 +556,7 @@ private actor QuickWinsCommandRunner: DeveloperToolCommandRunning {
 
 private struct QuickWinsActivityChecker: DeveloperToolActivityChecking {
     let isXcodeRunningValue: Bool
-    var snapshot: OpenFileSnapshot?
+    var snapshot: OpenFileSnapshot? = OpenFileSnapshot(paths: ["/unrelated"])
     var xcodebuildRunning = false
 
     func isXcodeRunning() async -> Bool { isXcodeRunningValue }

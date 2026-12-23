@@ -103,7 +103,7 @@ To guarantee that data belonging to other applications is never removed, matchin
 | `~/Library/Logs/<bundleID>` | Exact directory name | Logs |
 | `~/Library/Preferences/<bundleID>.plist` | Exact file name | Preferences |
 | `~/Library/Saved Application State/<bundleID>.savedState` | Exact directory name | Saved state |
-| `~/Library/LaunchAgents/<bundleID>*.plist` | Prefix match on plist | Launch agent |
+| `~/Library/LaunchAgents/<bundleID>.plist` | Exact file name | Launch agent |
 
 #### Explicit Non-Goals / Exclusions
 - **Group Containers (`~/Library/Group Containers/`)**: Excluded. Group containers are keyed by Team ID or suite name (e.g. `group.com.example.app`) and often shared between multiple applications or app extensions.

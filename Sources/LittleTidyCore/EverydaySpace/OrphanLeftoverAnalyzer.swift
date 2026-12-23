@@ -43,7 +43,8 @@ public struct OrphanLeftoverAnalyzer: Sendable {
 
     public func analyze() async throws -> EverydayScanResult {
         // Without Spotlight we cannot see apps on other volumes: fail closed.
-        guard let spotlight = await spotlightApps() else {
+        // An empty answer means the index is off, since macOS itself has apps.
+        guard let spotlight = await spotlightApps(), !spotlight.isEmpty else {
             return EverydayScanResult(kind: .appLeftovers, items: [], problem: .cannotVerify)
         }
 
