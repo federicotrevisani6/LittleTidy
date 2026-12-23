@@ -23,10 +23,7 @@ let probePaths = [
 
 - If `contentsOfDirectory(atPath:)` succeeds, Full Disk Access is active.
 - If it throws an error with `NSCocoaErrorDomain` code `257` (`NSFileReadNoPermissionError`) or `NSPOSIXErrorDomain` code `1` (`EPERM`), FDA is absent.
-- The UI exposes a direct link to the System Settings privacy pane:
-  ```swift
-  x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles
-  ```
+- The UI opens System Settings through `FullDiskAccess.settingsURL`. Up to macOS 27.2 it goes straight to Full Disk Access (`?Privacy_AllFiles`). macOS 27.3 removed that link, so there it opens the Privacy & Security list (`?Privacy`) and the UI says which entry to choose.
 
 ### 1.2 Security-Scoped Bookmarks
 When the user approves folders to scan (e.g. via `NSOpenPanel`), LittleTidy preserves these permissions across launches via [`FolderBookmarkStore`](file:///Users/federicotrevisani/LittleTidy/Sources/LittleTidy/State/FolderBookmarkStore.swift):

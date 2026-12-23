@@ -133,6 +133,11 @@ private struct PermissionsSettingsTab: View {
                             Text(fdaDescription)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                            if fullDiskAccessSnapshot.coverage != .full, let hint = FullDiskAccess.settingsHint {
+                                Text(hint)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
 
                         Spacer()

@@ -205,4 +205,17 @@ struct ScannerAndTrashPlanTests {
         #expect(isGranted == true || isGranted == false)
         #expect(FullDiskAccess.settingsURL.scheme == "x-apple.systempreferences")
     }
+
+    @Test("macOS 27.3 never gets the link Apple removed")
+    func fullDiskAccessLink() {
+        #expect(FullDiskAccess.settingsURL(hasDirectLink: true).query() == "Privacy_AllFiles")
+        #expect(FullDiskAccess.settingsURL(hasDirectLink: false).query() == "Privacy")
+        if #available(macOS 27.3, *) {
+            #expect(FullDiskAccess.settingsURL.query() == "Privacy")
+            #expect(FullDiskAccess.settingsHint != nil)
+        } else {
+            #expect(FullDiskAccess.settingsURL.query() == "Privacy_AllFiles")
+            #expect(FullDiskAccess.settingsHint == nil)
+        }
+    }
 }
