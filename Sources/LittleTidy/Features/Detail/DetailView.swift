@@ -46,7 +46,7 @@ struct DetailView: View {
             case .caches:
                 ReviewListView(
                     title: "Application Caches",
-                    subtitle: "Regenerable app and developer caches. Cleared safely to the Trash.",
+                    subtitle: "App and developer caches that are rebuilt when needed.",
                     category: .cache,
                     store: store
                 )

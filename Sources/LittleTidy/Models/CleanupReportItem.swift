@@ -3,7 +3,8 @@ import LittleTidyCore
 
 struct CleanupReportItem: Identifiable, Hashable {
     enum Status: String {
-        case moved = "Moved"
+        case moved = "Moved to Trash"
+        case deleted = "Permanently deleted"
         case skipped = "Skipped"
         case failed = "Failed"
     }
@@ -16,4 +17,6 @@ struct CleanupReportItem: Identifiable, Hashable {
     let reason: String
     let category: CleanupCategory?
     let bytes: Int64
+    /// Kept so a retry still ties an app's data to the app.
+    var owningAppURL: URL?
 }

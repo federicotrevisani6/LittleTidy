@@ -259,6 +259,122 @@ struct ScanReviewStorePowerReviewTests {
         #expect(controller.liveFolders.allSatisfy { $0.url.path.contains("/Second-") })
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func permanentDeletionIsNotReportedAsMovedToTrash() async throws {
+        let root = try makeFolder(named: "Delete", files: 1)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("0.txt")
+        let item = reviewItem(title: "File", category: .largeFile, confidence: .high, plannedURL: file.path)
+        let store = makeStore(items: [item], scanRoots: [root])
+        store.deletionMode = .permanentDelete
+        store.setSelection(for: item, isSelected: true)
+
+        store.executeCleanup()
+        while store.isCleaning { try await Task.sleep(for: .milliseconds(5)) }
+
+        let report = try #require(store.cleanupReportItems.first)
+        #expect(report.status == .deleted)
+        #expect(report.destinationURL == nil)
+        #expect(store.cleanupResultMessage == "1 permanently deleted, 0 skipped.")
+        #expect(store.cleanupHistory.first?.movedCount == 1)
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func openAppIsReportedOnceAndRetryReplacesItsRows() async throws {
+        let root = try makeFolder(named: "OpenApp", files: 1)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = root.appendingPathComponent("Demo.app", isDirectory: true)
+        let program = app.appendingPathComponent("Contents/MacOS/Demo")
+        try FileManager.default.createDirectory(at: program.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("program".utf8).write(to: program)
+        let item = reviewItem(title: "Demo", category: .unusedApp, confidence: .high, plannedURL: app.path)
+        let store = makeStore(items: [item], scanRoots: [root])
+        store.deletionMode = .permanentDelete
+        store.setSelection(for: item, isSelected: true)
+
+        // This test holds the program open, as a running app would.
+        let handle = try FileHandle(forReadingFrom: program)
+        store.executeCleanup()
+        while store.isCleaning { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(store.cleanupReportItems.map(\.status) == [.failed])
+        #expect(store.cleanupResultMessage == nil)
+        #expect(store.cleanupErrorMessage != nil)
+        #expect(FileManager.default.fileExists(atPath: program.path))
+
+        try handle.close()
+        store.retryFailedCleanup()
+        while store.isCleaning { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(store.cleanupReportItems.map(\.status) == [.deleted])
+        #expect(!FileManager.default.fileExists(atPath: app.path))
+    }
+
+    @Test
+    func approvedFolderInTheTrashIsNotScanned() throws {
+        let suiteName = "LittleTidyTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let base = try makeFolder(named: "Base", files: 0)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let approved = base.appendingPathComponent("Approved", isDirectory: true)
+        let trash = base.appendingPathComponent(".Trash", isDirectory: true)
+        for url in [approved, trash] { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
+        let bookmarks = FolderBookmarkStore(userDefaults: defaults)
+        bookmarks.saveScanRoots([approved])
+
+        try FileManager.default.moveItem(at: approved, to: trash.appendingPathComponent("Approved"))
+        #expect(bookmarks.restoredScanRoots(fallback: []).isEmpty)
+        try FileManager.default.moveItem(at: trash.appendingPathComponent("Approved"), to: approved)
+        #expect(bookmarks.restoredScanRoots(fallback: []).map(\.lastPathComponent) == ["Approved"])
+    }
+
+    @Test
+    func renamedApprovedFolderStaysApproved() throws {
+        let suiteName = "LittleTidyTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let original = try makeFolder(named: "Approved", files: 0)
+        let renamed = original.deletingLastPathComponent().appendingPathComponent("Renamed-\(UUID().uuidString)", isDirectory: true)
+        defer { for url in [original, renamed] { try? FileManager.default.removeItem(at: url) } }
+        let bookmarks = FolderBookmarkStore(userDefaults: defaults)
+        bookmarks.saveScanRoots([original])
+        let saved = try #require(defaults.array(forKey: "LittleTidy.scanRootBookmarks") as? [Data])
+
+        try FileManager.default.moveItem(at: original, to: renamed)
+        let restored = bookmarks.restoredScanRoots(fallback: [])
+        #expect(restored.map(\.lastPathComponent) == [renamed.lastPathComponent])
+
+        // The bookmark was renewed, so it is no longer stale.
+        let renewed = try #require(defaults.array(forKey: "LittleTidy.scanRootBookmarks") as? [Data])
+        #expect(renewed != saved)
+        var isStale = true
+        _ = try URL(resolvingBookmarkData: try #require(renewed.first), options: [.withSecurityScope], relativeTo: nil, bookmarkDataIsStale: &isStale)
+        #expect(!isStale)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func leftoversAreKeptWhenTheAppIsBack() async throws {
+        let home = try makeFolder(named: "Home", files: 1)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let contents = home.appendingPathComponent("Applications/Back.app/Contents", isDirectory: true)
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": "com.example.back"], format: .xml, options: 0)
+            .write(to: contents.appendingPathComponent("Info.plist"))
+        let data = home.appendingPathComponent("0.txt")
+        let leftover = RelatedAppData(url: data, sizeBytes: 1, kind: "Preferences")
+        let event = AppUninstallEvent(
+            appURL: home.appendingPathComponent(".Trash/Back.app"), bundleIdentifier: "com.example.back",
+            displayName: "Back", version: nil, appSizeBytes: 0, leftovers: [leftover]
+        )
+        let store = makeStore(items: [], installedApps: InstalledAppCheck(home: home))
+
+        store.executeLeftoverCleanup(for: event, selectedLeftovers: [leftover])
+        while store.isCleaning { try await Task.sleep(for: .milliseconds(5)) }
+
+        #expect(store.cleanupErrorMessage == "Back is installed again, so its data was kept.")
+        #expect(FileManager.default.fileExists(atPath: data.path))
+    }
+
     private func makeFolder(named name: String, files: Int) throws -> URL {
         // Not the system temporary folder: scans skip /private by default.
         let url = FileManager.default.homeDirectoryForCurrentUser
@@ -270,7 +386,7 @@ struct ScanReviewStorePowerReviewTests {
         return url
     }
 
-    private func makeStore(items: [ReviewItem], scanRoots: [URL] = [URL(fileURLWithPath: "/tmp")]) -> ScanReviewStore {
+    private func makeStore(items: [ReviewItem], scanRoots: [URL] = [URL(fileURLWithPath: "/tmp")], installedApps: InstalledAppCheck = InstalledAppCheck()) -> ScanReviewStore {
         let suiteName = "LittleTidyTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
@@ -281,7 +397,8 @@ struct ScanReviewStorePowerReviewTests {
             folderBookmarkStore: FolderBookmarkStore(userDefaults: defaults),
             scanPreferencesStore: ScanPreferencesStore(userDefaults: defaults),
             cleanupHistoryStore: CleanupHistoryStore(userDefaults: defaults),
-            automaticallyScanDeveloperStorage: false
+            automaticallyScanDeveloperStorage: false,
+            installedApps: installedApps
         )
     }
 

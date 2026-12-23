@@ -151,6 +151,10 @@ final class ScanReviewStore {
     @ObservationIgnored private let scanPreferencesStore: ScanPreferencesStore
     @ObservationIgnored private let cleanupHistoryStore: CleanupHistoryStore
     @ObservationIgnored private let trashWatcher: AppTrashWatcher
+    @ObservationIgnored private let installedApps: InstalledAppCheck
+    nonisolated static let systemInstalledApps = InstalledAppCheck { bundleID in
+        NSWorkspace.shared.urlsForApplications(withBundleIdentifier: bundleID)
+    }
     @ObservationIgnored private var preferencesSubscription: AnyCancellable?
 
     init(
@@ -163,7 +167,8 @@ final class ScanReviewStore {
         trashPlanBuilder: TrashPlanBuilder = TrashPlanBuilder(),
         trashExecutor: TrashExecutor = TrashExecutor(),
         automaticallyScanDeveloperStorage: Bool = true,
-        trashWatcher: AppTrashWatcher = AppTrashWatcher()
+        installedApps: InstalledAppCheck = ScanReviewStore.systemInstalledApps,
+        trashWatcher: AppTrashWatcher? = nil
     ) {
         self.items = items
         self.folderBookmarkStore = folderBookmarkStore
@@ -180,7 +185,8 @@ final class ScanReviewStore {
         self.trashPlanBuilder = trashPlanBuilder
         self.trashExecutor = trashExecutor
 
-        self.trashWatcher = trashWatcher
+        self.installedApps = installedApps
+        self.trashWatcher = trashWatcher ?? AppTrashWatcher(installedApps: installedApps)
 
         let preferences = scanPreferencesStore.load()
         self.includeHiddenFiles = preferences.includeHiddenFiles
@@ -461,7 +467,11 @@ final class ScanReviewStore {
         AppUninstallNotificationManager.shared.onOpenLeftoverReview = { [weak self] bundleID in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                if self.pendingUninstallEvent?.bundleIdentifier != bundleID {
+                let installedApps = self.installedApps
+                let isInstalled = await Task.detached { installedApps.isInstalled(bundleID) }.value
+                if isInstalled {
+                    self.keepLeftovers(bundleID: bundleID, reason: "is installed again")
+                } else if self.pendingUninstallEvent?.bundleIdentifier != bundleID {
                     let trashURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash", isDirectory: true)
                     let leftovers = AppUsageAnalyzer(homeDirectory: FileManager.default.homeDirectoryForCurrentUser).relatedAppData(bundleIdentifier: bundleID)
                     if !leftovers.isEmpty {
@@ -494,6 +504,10 @@ final class ScanReviewStore {
             pendingUninstallEvent = nil
             return
         }
+        guard NSRunningApplication.runningApplications(withBundleIdentifier: event.bundleIdentifier).isEmpty else {
+            keepLeftovers(bundleID: event.bundleIdentifier, name: event.displayName, reason: "is still open")
+            return
+        }
 
         let plan = TrashPlan(items: selectedLeftovers.map { leftover in
             TrashPlanItem(
@@ -508,11 +522,20 @@ final class ScanReviewStore {
         Task { [weak self] in
             guard let self else { return }
             let trashExecutor = self.trashExecutor
-            let result = await Task.detached(priority: .userInitiated) {
-                await trashExecutor.execute(plan)
+            let installedApps = self.installedApps
+            // The prompt can stay open for hours: the app may be back by now.
+            // An app dropped on the window is a deliberate choice, installed or not.
+            let cameFromTrash = InstalledAppCheck.isInTrash(event.appURL)
+            let result: TrashExecutionResult? = await Task.detached(priority: .userInitiated) {
+                if cameFromTrash, installedApps.isInstalled(event.bundleIdentifier) { return nil }
+                return await trashExecutor.execute(plan)
             }.value
 
             self.isCleaning = false
+            guard let result else {
+                self.keepLeftovers(bundleID: event.bundleIdentifier, name: event.displayName, reason: "is installed again")
+                return
+            }
             self.pendingUninstallEvent = nil
             let newReportItems = self.cleanupReportItems(from: result, plan: plan)
             self.cleanupReportItems.append(contentsOf: newReportItems)
@@ -520,6 +543,14 @@ final class ScanReviewStore {
             self.cleanupResultMessage = "Moved \(result.trashed.count) leftover files for \(event.displayName) to Trash."
             self.statusMessage = "Leftover cleanup complete"
         }
+    }
+
+    /// Says why nothing was removed, in the screen that shows cleanup results.
+    private func keepLeftovers(bundleID: String, name: String? = nil, reason: String) {
+        pendingUninstallEvent = nil
+        cleanupResultMessage = nil
+        cleanupErrorMessage = "\(name ?? bundleID) \(reason), so its data was kept."
+        selectedSection = .cleanupPlan
     }
 
     func applyDuplicateKeepStrategy(_ strategy: DuplicateKeepStrategy) {
@@ -821,7 +852,7 @@ final class ScanReviewStore {
             case .all:
                 return true
             case .moved:
-                return item.status == .moved
+                return item.status == .moved || item.status == .deleted
             case .skipped:
                 return item.status == .skipped
             case .failed:
@@ -952,7 +983,8 @@ final class ScanReviewStore {
                 sourceURL: item.sourceURL,
                 bytes: item.bytes,
                 category: item.category ?? .largeFile,
-                reason: item.reason
+                reason: item.reason,
+                owningAppURL: item.owningAppURL
             )
         })
         execute(plan: plan, preservingReport: true)
@@ -964,7 +996,11 @@ final class ScanReviewStore {
     }
 
     private func execute(plan: TrashPlan, preservingReport: Bool = false) {
-        let existingReportItems = preservingReport ? cleanupReportItems : []
+        // A retry replaces the earlier rows of the files it tries again.
+        let plannedPaths = Set(plan.items.map { $0.sourceURL.standardizedFileURL.path })
+        let existingReportItems = preservingReport
+            ? cleanupReportItems.filter { !plannedPaths.contains($0.sourceURL.standardizedFileURL.path) }
+            : []
         let mode = deletionMode
         isCleaning = true
         cleanupResultMessage = nil
@@ -985,11 +1021,23 @@ final class ScanReviewStore {
             let newReportItems = self.cleanupReportItems(from: result, plan: plan)
             self.cleanupReportItems = existingReportItems + newReportItems
             self.items = self.items.compactMap { self.itemAfterCleanup($0, trashedSourcePaths: trashedSourcePaths) }
-            if !mode.isPermanent { self.lastCleanupTrashPaths = Set(result.trashed.map { $0.trashURL.standardizedFileURL.path }) }
+            let inTrash = result.trashed.filter { !$0.isPermanentlyDeleted }
+            if !mode.isPermanent || !inTrash.isEmpty {
+                self.lastCleanupTrashPaths = Set(inTrash.map { $0.trashURL.standardizedFileURL.path })
+            }
             self.isCleaning = false
-            let actionVerb = mode.isPermanent ? "deleted" : "moved to Trash"
-            self.cleanupErrorMessage = result.failed.isEmpty ? nil : "\(result.failed.count) items could not be \(actionVerb)."
-            self.cleanupResultMessage = preservingReport ? "Retry complete: \(result.trashed.count) \(actionVerb), \(result.skipped.count) skipped." : "\(result.trashed.count) \(actionVerb), \(result.skipped.count) skipped."
+            // Locked items go to the Trash even in permanent mode, so count both.
+            let deletedCount = result.trashed.count - inTrash.count
+            var parts: [String] = []
+            if deletedCount > 0 { parts.append("\(deletedCount) permanently deleted") }
+            if !inTrash.isEmpty { parts.append("\(inTrash.count) moved to Trash") }
+            if parts.isEmpty { parts.append("Nothing removed") }
+            parts.append("\(result.skipped.count) skipped")
+            let summary = parts.joined(separator: ", ") + "."
+            self.cleanupErrorMessage = result.failed.isEmpty ? nil : "\(result.failed.count) items could not be removed. The report says why."
+            // With failures and nothing removed, the error alone says it.
+            let onlyFailures = result.trashed.isEmpty && !result.failed.isEmpty
+            self.cleanupResultMessage = onlyFailures ? nil : preservingReport ? "Retry complete: \(summary)" : summary
             self.statusMessage = preservingReport ? "Cleanup retry complete" : "Cleanup complete"
             self.manualReviewConfirmed = false
             self.recordCleanupHistory(from: newReportItems)
@@ -1007,7 +1055,7 @@ final class ScanReviewStore {
     }
 
     private func recordCleanupHistory(from reportItems: [CleanupReportItem]) {
-        let moved = reportItems.filter { $0.status == .moved }
+        let moved = reportItems.filter { $0.status == .moved || $0.status == .deleted }
         guard !moved.isEmpty else {
             return
         }
@@ -1036,7 +1084,8 @@ final class ScanReviewStore {
                     sourceURL: url,
                     bytes: bytes(for: url, in: item),
                     category: item.category,
-                    reason: item.reason
+                    reason: item.reason,
+                    owningAppURL: item.category == .unusedApp && !item.plannedURLs.contains(url) ? item.plannedURLs.first : nil
                 )
             }
         }
@@ -1554,14 +1603,14 @@ final class ScanReviewStore {
 
         if selectedItems.contains(where: { $0.category == .unusedApp }) {
             if includeRelatedAppData {
-                warnings.append("Deep uninstall is on: related app data matched by bundle identifier will also be moved to Trash.")
+                warnings.append("Deep uninstall is on: related app data matched by bundle identifier will also be removed.")
             } else {
                 warnings.append("Unused app cleanup moves only the app bundle; related app data is excluded.")
             }
         }
 
         if selectedItems.contains(where: { $0.category == .cache }) {
-            warnings.append("Caches are regenerable, but review cache-heavy selections before moving them to Trash.")
+            warnings.append("Caches are regenerable, but review cache-heavy selections before removing them.")
         }
 
         return warnings
@@ -1845,9 +1894,9 @@ final class ScanReviewStore {
             let planItem = planItemsByPath[trashed.sourceURL.standardizedFileURL.path]
             return CleanupReportItem(
                 sourceURL: trashed.sourceURL,
-                destinationURL: trashed.trashURL,
-                status: .moved,
-                message: "Moved to Trash",
+                destinationURL: trashed.isPermanentlyDeleted ? nil : trashed.trashURL,
+                status: trashed.isPermanentlyDeleted ? .deleted : .moved,
+                message: trashed.isPermanentlyDeleted ? "Permanently deleted" : "Moved to Trash",
                 reason: planItem?.reason ?? "Cleanup plan item",
                 category: planItem?.category,
                 bytes: planItem?.bytes ?? 0
@@ -1876,7 +1925,8 @@ final class ScanReviewStore {
                 message: failed.error.localizedDescription,
                 reason: planItem?.reason ?? "Cleanup plan item",
                 category: planItem?.category,
-                bytes: planItem?.bytes ?? 0
+                bytes: planItem?.bytes ?? 0,
+                owningAppURL: planItem?.owningAppURL
             )
         }
 

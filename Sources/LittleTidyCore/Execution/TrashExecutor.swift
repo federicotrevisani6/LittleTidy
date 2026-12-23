@@ -15,8 +15,11 @@ public struct TrashExecutionResult: Sendable {
 public struct TrashedItem: Sendable, Equatable {
     public let sourceURL: URL
     public let trashURL: URL
+    /// Erased, so there is nothing at `trashURL`.
+    public let isPermanentlyDeleted: Bool
 
-    public init(sourceURL: URL, trashURL: URL) {
+    public init(sourceURL: URL, trashURL: URL, isPermanentlyDeleted: Bool = false) {
+        self.isPermanentlyDeleted = isPermanentlyDeleted
         self.sourceURL = sourceURL
         self.trashURL = trashURL
     }
@@ -38,10 +41,12 @@ public final class TrashExecutor: @unchecked Sendable {
     }
 
     /// Caches belong to apps and tools that may be running, so each one passes
-    /// `cacheBlockingReason` first. Without an open-file snapshot no cache is removed.
+    /// `cacheBlockingReason` first. An open app is kept, and an app's data is
+    /// kept while the app is still there. Without an open-file snapshot no
+    /// cache and no app is removed.
     public func execute(_ plan: TrashPlan, deletionMode: DeletionMode = .moveToTrash) async -> TrashExecutionResult {
-        let hasCaches = plan.items.contains { $0.category == .cache }
-        let snapshot = hasCaches ? await activityChecker.openFileSnapshot() : nil
+        let needsSnapshot = plan.items.contains { $0.category == .cache || Self.isApp($0.sourceURL) }
+        let snapshot = needsSnapshot ? await activityChecker.openFileSnapshot() : nil
         var trashed: [TrashedItem] = []
         var failed: [(url: URL, error: Error)] = []
         var skipped: [URL] = []
@@ -52,7 +57,7 @@ public final class TrashExecutor: @unchecked Sendable {
                 continue
             }
 
-            if item.category == .cache, let reason = await cacheBlockingReason(for: item.sourceURL, snapshot: snapshot) {
+            if let reason = await blockingReason(for: item, snapshot: snapshot) {
                 failed.append((item.sourceURL, CocoaError(.fileWriteNoPermission, userInfo: [
                     NSLocalizedDescriptionKey: reason
                 ])))
@@ -68,7 +73,8 @@ public final class TrashExecutor: @unchecked Sendable {
                     try fileManager.removeItem(at: item.sourceURL)
                     trashed.append(TrashedItem(
                         sourceURL: item.sourceURL,
-                        trashURL: item.sourceURL
+                        trashURL: item.sourceURL,
+                        isPermanentlyDeleted: true
                     ))
                 } else {
                     var resultingURL: NSURL?
@@ -84,6 +90,26 @@ public final class TrashExecutor: @unchecked Sendable {
         }
 
         return TrashExecutionResult(trashed: trashed, failed: failed, skipped: skipped)
+    }
+
+    private func blockingReason(for item: TrashPlanItem, snapshot: OpenFileSnapshot?) async -> String? {
+        if item.category == .cache {
+            return await cacheBlockingReason(for: item.sourceURL, snapshot: snapshot)
+        }
+        if Self.isApp(item.sourceURL) {
+            guard let snapshot else {
+                return "LittleTidy could not check whether this app is open."
+            }
+            return snapshot.isAppRunning(item.sourceURL) ? "This app or its background helper is open. Quit it and try again." : nil
+        }
+        if let app = item.owningAppURL, fileManager.fileExists(atPath: app.path) {
+            return "Kept because \(app.deletingPathExtension().lastPathComponent) was not removed."
+        }
+        return nil
+    }
+
+    private static func isApp(_ url: URL) -> Bool {
+        url.pathExtension.lowercased() == "app"
     }
 
     private func cacheBlockingReason(for url: URL, snapshot: OpenFileSnapshot?) async -> String? {

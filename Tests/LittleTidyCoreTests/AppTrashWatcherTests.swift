@@ -97,7 +97,8 @@ struct AppTrashWatcherTests {
             fileManager: .default,
             homeURL: home,
             trashURL: trash,
-            monitor: mockMonitor
+            monitor: mockMonitor,
+            settleDelay: 0
         )
 
         let eventBox = EventBox()
@@ -132,6 +133,45 @@ struct AppTrashWatcherTests {
         #expect(detected.first?.leftovers.count == 1)
 
         watcher.stop()
+    }
+
+    @Test("an update is not reported as an uninstall")
+    func updateIsNotAnUninstall() throws {
+        let home = try TemporaryDirectory().url
+        let trash = home.appendingPathComponent(".Trash", isDirectory: true)
+        try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+        let monitor = MockTrashMonitor()
+        let elsewhere = home.appendingPathComponent("Tools/Elsewhere.app", isDirectory: true)
+        let watcher = AppTrashWatcher(
+            homeURL: home,
+            trashURL: trash,
+            monitor: monitor,
+            installedApps: InstalledAppCheck(home: home) { id in
+                // The system also still lists the copy in the Trash.
+                id == "com.example.Elsewhere" ? [elsewhere] : [trash.appendingPathComponent("Gone.app")]
+            },
+            settleDelay: 0
+        )
+        let events = EventBox()
+        watcher.start { events.add($0) }
+
+        // Old copies in the Trash; the new ones in ~/Applications and in a custom folder.
+        try makeApp("com.example.Updated", at: trash.appendingPathComponent("Updated.app"))
+        try makeApp("com.example.Updated", at: home.appendingPathComponent("Applications/Updated.app"))
+        try makeApp("com.example.Elsewhere", at: trash.appendingPathComponent("Elsewhere.app"))
+        try makeApp("com.example.Elsewhere", at: elsewhere)
+        try makeApp("com.example.Gone", at: trash.appendingPathComponent("Gone.app"))
+        monitor.fireEvent(urls: [trash])
+
+        #expect(events.all.map(\.bundleIdentifier) == ["com.example.Gone"])
+        watcher.stop()
+    }
+
+    private func makeApp(_ id: String, at url: URL) throws {
+        let contents = url.appendingPathComponent("Contents", isDirectory: true)
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        let plist = try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": id], format: .xml, options: 0)
+        try plist.write(to: contents.appendingPathComponent("Info.plist"))
     }
 }
 

@@ -1,4 +1,5 @@
 import Foundation
+import LittleTidyCore
 
 @MainActor
 struct FolderBookmarkStore {
@@ -37,7 +38,10 @@ struct FolderBookmarkStore {
             return fallback
         }
 
-        let urls = bookmarkData.compactMap { data -> URL? in
+        // "Stale" means the folder was found but the bookmark needs renewing,
+        // for example after a rename. The folder is still approved.
+        var renewed = bookmarkData
+        let urls = bookmarkData.enumerated().compactMap { index, data -> URL? in
             var isStale = false
             do {
                 let url = try URL(
@@ -46,24 +50,32 @@ struct FolderBookmarkStore {
                     relativeTo: nil,
                     bookmarkDataIsStale: &isStale
                 )
-                return isStale ? nil : url
+                // Bookmarks follow the folder, and a folder in the Trash is no
+                // longer one to scan. Its approval returns if it is put back.
+                if InstalledAppCheck.isInTrash(url) { return nil }
+                if isStale, let fresh = Self.bookmark(for: url) { renewed[index] = fresh }
+                return url
             } catch {
                 return nil
             }
         }
 
+        if renewed != bookmarkData { userDefaults.set(renewed, forKey: key) }
         return urls.isEmpty ? fallback : Self.unique(urls)
     }
 
     private func save(_ urls: [URL], forKey key: String) {
-        let bookmarkData = Self.unique(urls).compactMap { url -> Data? in
-            try? url.bookmarkData(
-                options: [.withSecurityScope],
-                includingResourceValuesForKeys: nil,
-                relativeTo: nil
-            )
-        }
-        userDefaults.set(bookmarkData, forKey: key)
+        userDefaults.set(Self.unique(urls).compactMap(Self.bookmark(for:)), forKey: key)
+    }
+
+    private static func bookmark(for url: URL) -> Data? {
+        let isAccessing = url.startAccessingSecurityScopedResource()
+        defer { if isAccessing { url.stopAccessingSecurityScopedResource() } }
+        return try? url.bookmarkData(
+            options: [.withSecurityScope],
+            includingResourceValuesForKeys: nil,
+            relativeTo: nil
+        )
     }
 
     private static func unique(_ urls: [URL]) -> [URL] {

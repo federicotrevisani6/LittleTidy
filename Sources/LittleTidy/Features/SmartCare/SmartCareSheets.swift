@@ -51,6 +51,8 @@ struct TrashEmptySheet: View {
         }
         .padding(24)
         .frame(width: 480)
+        // The list may date from an older scan: show what is there now.
+        .task { await store.refreshTrashPreviewAsync() }
     }
 
     private func close() {
@@ -119,6 +121,11 @@ private struct TrashEmptyResultView: View {
                     .foregroundStyle(Color.cleanerSuccessText)
                 if !result.skipped.isEmpty {
                     Text("\(result.skipped.count) skipped: \(result.skipped.prefix(3).map { $0.url.lastPathComponent }.joined(separator: ", ")).")
+                        .font(.callout)
+                        .foregroundStyle(Color.cleanerSecondaryText)
+                }
+                if !result.keptUnlisted.isEmpty {
+                    Text("\(result.keptUnlisted.count) kept: added or changed after this list was made.")
                         .font(.callout)
                         .foregroundStyle(Color.cleanerSecondaryText)
                 }

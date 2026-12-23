@@ -8,12 +8,27 @@ public struct TrashEmptyItem: Equatable, Sendable, Identifiable {
     public let bytes: Int64
     /// Moved here by LittleTidy in its last cleanup: the user's only undo.
     public let isFromLastCleanup: Bool
+    /// The file behind the path. A path alone could later name another file.
+    let identity: FileIdentity?
+
+    struct FileIdentity: Equatable, Sendable {
+        let device: dev_t
+        let inode: ino_t
+
+        init?(of url: URL) {
+            var info = stat()
+            guard lstat(url.path, &info) == 0 else { return nil }
+            device = info.st_dev
+            inode = info.st_ino
+        }
+    }
 
     public init(url: URL, bytes: Int64, isFromLastCleanup: Bool) {
         self.rowID = StableRowID.uuid(for: url.path)
         self.url = url
         self.bytes = bytes
         self.isFromLastCleanup = isFromLastCleanup
+        self.identity = FileIdentity(of: url)
     }
 }
 
@@ -36,14 +51,17 @@ public struct TrashEmptyResult: Equatable, Sendable {
     public let skipped: [Skipped]
     public let failed: [Skipped]
     public let bytesRemoved: Int64
+    /// In the Trash now but not in the list the user confirmed, or changed since.
+    public let keptUnlisted: [URL]
     /// Set when nothing was attempted because a safety check could not run.
     public let blockedReason: String?
 
-    public init(removed: [URL], skipped: [Skipped], failed: [Skipped], bytesRemoved: Int64, blockedReason: String? = nil) {
+    public init(removed: [URL], skipped: [Skipped], failed: [Skipped], bytesRemoved: Int64, keptUnlisted: [URL] = [], blockedReason: String? = nil) {
         self.removed = removed
         self.skipped = skipped
         self.failed = failed
         self.bytesRemoved = bytesRemoved
+        self.keptUnlisted = keptUnlisted
         self.blockedReason = blockedReason
     }
 }
@@ -51,6 +69,7 @@ public struct TrashEmptyResult: Equatable, Sendable {
 /// Empties the user's own Trash. This is the single place where LittleTidy
 /// removes files permanently, so it is deliberately narrow:
 /// - only direct children of one Trash folder, never external volumes;
+/// - only the items in the list the user confirmed, never later arrivals;
 /// - symlinks are removed as links and never followed;
 /// - a missing open-file snapshot blocks everything;
 /// - files in use, owned by someone else or locked are skipped, never forced;
@@ -95,7 +114,9 @@ public struct TrashEmptier: Sendable {
         return TrashEmptyPreview(items: items)
     }
 
-    public func empty() async -> TrashEmptyResult {
+    /// Removes only what `confirmed` lists. Anything that reached the Trash
+    /// since then stays, even under the name of a listed item or inside one.
+    public func empty(confirmed: TrashEmptyPreview) async -> TrashEmptyResult {
         guard let snapshot = await snapshotProvider() else {
             return TrashEmptyResult(
                 removed: [], skipped: [], failed: [], bytesRemoved: 0,
@@ -117,9 +138,20 @@ public struct TrashEmptier: Sendable {
         var skipped: [TrashEmptyResult.Skipped] = []
         var failed: [TrashEmptyResult.Skipped] = []
         var bytes: Int64 = 0
+        var keptUnlisted: [URL] = []
+        let confirmedItems = Dictionary(
+            confirmed.items.map { ($0.url.lastPathComponent, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
 
         for child in children {
             if Task.isCancelled { break }
+            guard let identity = TrashEmptyItem.FileIdentity(of: child),
+                  let confirmedItem = confirmedItems[child.lastPathComponent],
+                  confirmedItem.identity == identity else {
+                keptUnlisted.append(child)
+                continue
+            }
             if Self.isSymlink(child) {
                 // Removing the link itself never touches its target.
                 do {
@@ -128,6 +160,12 @@ public struct TrashEmptier: Sendable {
                 } catch {
                     failed.append(.init(url: child, reason: error.localizedDescription))
                 }
+                continue
+            }
+            // A different size means something was added to it or changed.
+            let size = Self.allocatedBytes(at: child)
+            guard size == confirmedItem.bytes else {
+                keptUnlisted.append(child)
                 continue
             }
             if snapshot.containsPath(within: child) {
@@ -139,7 +177,6 @@ public struct TrashEmptier: Sendable {
                 skipped.append(.init(url: child, reason: "Needs administrator rights: \(obstacles.explanation)."))
                 continue
             }
-            let size = Self.allocatedBytes(at: child)
             do {
                 try FileManager.default.removeItem(at: child)
                 removed.append(child)
@@ -149,7 +186,7 @@ public struct TrashEmptier: Sendable {
             }
         }
 
-        return TrashEmptyResult(removed: removed, skipped: skipped, failed: failed, bytesRemoved: bytes)
+        return TrashEmptyResult(removed: removed, skipped: skipped, failed: failed, bytesRemoved: bytes, keptUnlisted: keptUnlisted)
     }
 
     static func isSymlink(_ url: URL) -> Bool {

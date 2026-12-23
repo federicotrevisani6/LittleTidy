@@ -106,16 +106,22 @@ public final class AppTrashWatcher: @unchecked Sendable {
     private let homeURL: URL
     private let appUsageAnalyzer: AppUsageAnalyzer
     private let monitor: any TrashFolderMonitoring
+    private let installedApps: InstalledAppCheck
+    private let settleDelay: TimeInterval
     private var subscription: (any TrashFolderMonitorSubscription)?
     private var processedAppPaths = Set<String>()
     private let stateLock = NSLock()
     private var onUninstallDetected: (@Sendable (AppUninstallEvent) -> Void)?
 
+    /// - Parameter settleDelay: an updater trashes the old app before the new
+    ///   one is in place, so the watcher waits this long before it looks.
     public init(
         fileManager: FileManager = .default,
         homeURL: URL? = nil,
         trashURL: URL? = nil,
-        monitor: any TrashFolderMonitoring = FSEventTrashFolderMonitor()
+        monitor: any TrashFolderMonitoring = FSEventTrashFolderMonitor(),
+        installedApps: InstalledAppCheck? = nil,
+        settleDelay: TimeInterval = 10
     ) {
         self.fileManager = fileManager
         let home = homeURL ?? fileManager.homeDirectoryForCurrentUser
@@ -123,6 +129,8 @@ public final class AppTrashWatcher: @unchecked Sendable {
         self.trashURL = trashURL ?? home.appendingPathComponent(".Trash", isDirectory: true)
         self.appUsageAnalyzer = AppUsageAnalyzer(fileManager: fileManager, homeDirectory: home)
         self.monitor = monitor
+        self.installedApps = installedApps ?? InstalledAppCheck(home: home)
+        self.settleDelay = settleDelay
     }
 
     /// Starts observing the Trash folder.
@@ -184,11 +192,22 @@ public final class AppTrashWatcher: @unchecked Sendable {
         }
 
         for appURL in newlyFoundApps {
-            if let event = inspectAppInTrash(at: appURL) {
-                stateLock.withLock {
-                    onUninstallDetected?(event)
+            if settleDelay > 0 {
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + settleDelay) { [weak self] in
+                    self?.reportIfUninstalled(appURL)
                 }
+            } else {
+                reportIfUninstalled(appURL)
             }
+        }
+    }
+
+    /// Says nothing when the app was put back or replaced by a newer copy.
+    private func reportIfUninstalled(_ appURL: URL) {
+        guard let event = inspectAppInTrash(at: appURL),
+              !installedApps.isInstalled(event.bundleIdentifier) else { return }
+        stateLock.withLock {
+            onUninstallDetected?(event)
         }
     }
 

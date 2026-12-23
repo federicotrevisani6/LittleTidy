@@ -227,3 +227,58 @@ private struct CacheActivity: DeveloperToolActivityChecking {
     func isXcodeRunning() async -> Bool { true }
     func openFileSnapshot() async -> OpenFileSnapshot? { snapshot }
 }
+
+@Suite("Removing apps")
+struct AppRemovalTests {
+    private func makePlan() throws -> (app: URL, data: URL, plan: TrashPlan) {
+        let root = try TemporaryDirectory().url
+        let app = root.appendingPathComponent("Demo.app", isDirectory: true)
+        let data = root.appendingPathComponent("com.example.demo.plist")
+        try FileManager.default.createDirectory(at: app.appendingPathComponent("Contents/MacOS"), withIntermediateDirectories: true)
+        try Data("settings".utf8).write(to: data)
+        return (app, data, TrashPlan(items: [
+            TrashPlanItem(sourceURL: app, bytes: 1, category: .unusedApp, reason: "Unused"),
+            TrashPlanItem(sourceURL: data, bytes: 1, category: .unusedApp, reason: "Unused", owningAppURL: app)
+        ]))
+    }
+
+    @Test("an open app and its data are kept, and so is everything without a check")
+    func openAppIsKept() async throws {
+        let (app, data, plan) = try makePlan()
+        let running = OpenFileSnapshot(paths: [app.appendingPathComponent("Contents/MacOS/Demo").path])
+        for snapshot in [running, nil] {
+            let result = await TrashExecutor(activityChecker: CacheActivity(snapshot: snapshot)).execute(plan, deletionMode: .permanentDelete)
+            #expect(result.trashed.isEmpty)
+            #expect(result.failed.map(\.url) == [app, data])
+        }
+        #expect(FileManager.default.fileExists(atPath: app.path))
+        #expect(FileManager.default.fileExists(atPath: data.path))
+    }
+
+    @Test("a widget that outlives its app does not block removal")
+    func widgetDoesNotBlock() async throws {
+        let (app, data, plan) = try makePlan()
+        let widget = OpenFileSnapshot(paths: [app.appendingPathComponent("Contents/PlugIns/W.appex/Contents/MacOS/W").path])
+        let result = await TrashExecutor(activityChecker: CacheActivity(snapshot: widget)).execute(plan, deletionMode: .permanentDelete)
+        #expect(result.trashed.map(\.sourceURL) == [app, data])
+        #expect(result.trashed.map(\.isPermanentlyDeleted) == [true, true])
+        #expect(!FileManager.default.fileExists(atPath: data.path))
+    }
+
+    @Test("a login item counts as open, its own extensions do not")
+    func loginItem() {
+        let app = URL(fileURLWithPath: "/Applications/Bar.app")
+        let helper = "/Applications/Bar.app/Contents/Library/LoginItems/H.app/Contents/"
+        #expect(OpenFileSnapshot(paths: [helper + "MacOS/H"]).isAppRunning(app))
+        #expect(!OpenFileSnapshot(paths: [helper + "PlugIns/W.appex/Contents/MacOS/W"]).isAppRunning(app))
+        #expect(!OpenFileSnapshot(paths: ["/Applications/Bar.app/Contents/Resources/icon.icns"]).isAppRunning(app))
+    }
+
+    @Test("an iPad app counts as open through its wrapped program")
+    func wrappedApp() {
+        let app = URL(fileURLWithPath: "/Applications/Pad.app")
+        #expect(OpenFileSnapshot(paths: ["/Applications/Pad.app/Wrapper/Pad.app/Pad"]).isAppRunning(app))
+        #expect(!OpenFileSnapshot(paths: ["/Applications/Pad.app/Wrapper/Pad.app/PlugIns/W.appex/W"]).isAppRunning(app))
+        #expect(!OpenFileSnapshot(paths: ["/Applications/Pad.app2/Contents/MacOS/Pad"]).isAppRunning(app))
+    }
+}

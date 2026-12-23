@@ -225,6 +225,8 @@ Before `TrashExecutor` runs, [`TrashPlanBuilder`](file:///Users/federicotrevisan
 4. No item is a symbolic link (`TrashPlanError.symbolicLinkBlocked`).
 5. For duplicate groups, at least one copy in the group is excluded from deletion (`TrashPlanError.duplicateGroupWouldRemoveAllCopies`).
 
+`TrashExecutor` then rechecks each app right before removing it. An app is kept while its own program or a helper app inside it is running (widgets, extensions and XPC services do not count), and so is every app when the open-file snapshot fails. An app's related data is removed only once the app itself is gone.
+
 ### 6.2 `DeveloperStorageCleanupExecutor`
 For developer storage, execution is handled by [`DeveloperStorageCleanupExecutor`](file:///Users/federicotrevisani/LittleTidy/Sources/LittleTidyCore/Execution/DeveloperStorageCleanupExecutor.swift):
 1. Immediately checks if Xcode is active (`DeveloperToolActivityChecker`). If running, halts the entire batch fail-closed.
