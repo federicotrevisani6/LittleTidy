@@ -128,7 +128,7 @@ public actor DeveloperStorageCleanupExecutor {
     private let homebrewRunner: any DeveloperToolCommandRunning
     private let freeSpace: @Sendable () -> Int64?
     private let sessionRegistry: ClaudeSessionRegistry
-    private let deletionPreflight: @Sendable (URL) -> DeletionObstacles
+    private let remover: FileRemover
     private let validateHomebrewExecutable: @Sendable (String) -> Bool
     private let measureDirectoryBytes: @Sendable (URL) -> Int64?
 
@@ -139,7 +139,7 @@ public actor DeveloperStorageCleanupExecutor {
         homebrewRunner: any DeveloperToolCommandRunning = BoundedCommandRunner(timeout: 900, environment: HomebrewCleanup.environment),
         freeSpace: @escaping @Sendable () -> Int64? = DeveloperStorageCleanupExecutor.homeVolumeFreeBytes,
         sessionRegistry: ClaudeSessionRegistry = ClaudeSessionRegistry(),
-        deletionPreflight: @escaping @Sendable (URL) -> DeletionObstacles = { DeletionPreflight.obstacles(at: $0) },
+        remover: FileRemover = FileRemover(),
         validateHomebrewExecutable: @escaping @Sendable (String) -> Bool = HomebrewCleanup.isKnownExecutable,
         measureDirectoryBytes: @escaping @Sendable (URL) -> Int64? = DeveloperStorageCleanupExecutor.allocatedBytes(at:)
     ) {
@@ -149,7 +149,7 @@ public actor DeveloperStorageCleanupExecutor {
         self.homebrewRunner = homebrewRunner
         self.freeSpace = freeSpace
         self.sessionRegistry = sessionRegistry
-        self.deletionPreflight = deletionPreflight
+        self.remover = remover
         self.validateHomebrewExecutable = validateHomebrewExecutable
         self.measureDirectoryBytes = measureDirectoryBytes
     }
@@ -260,16 +260,11 @@ public actor DeveloperStorageCleanupExecutor {
                 return "This Claude session is running again. No data was removed."
             }
         }
-        guard let snapshot = await activityChecker.openFileSnapshot() else {
-            return "LittleTidy could not check for open files, so it cannot confirm nothing is using this item. No data was removed."
+        let snapshot = await activityChecker.openFileSnapshot()
+        guard let url = item.url else {
+            return snapshot == nil ? OpenFileBlock.unverified.message("item") : nil
         }
-        if let url = item.url, snapshot.containsPath(within: url) {
-            if let processSummary = formatBlockingProcesses(snapshot.processes(within: url)) {
-                return "Files inside this item are open in \(processSummary). Quit it and try again. No data was removed."
-            }
-            return "An app or agent has files open inside this item. Quit it and try again. No data was removed."
-        }
-        return nil
+        return OpenFileBlock(for: url, in: snapshot)?.message("item")
     }
 
     /// Fail-closed Xcode guard. Items Xcode owns are blocked while it runs,
@@ -285,24 +280,20 @@ public actor DeveloperStorageCleanupExecutor {
             guard await activityChecker.isXcodeRunning() else { return nil }
             return "Quit Xcode before cleaning this item. No data was removed for this item."
         case .openFileCheck:
-            guard let snapshot = await activityChecker.openFileSnapshot() else {
-                return "LittleTidy could not check for open files, so it cannot confirm that this item is unused. Try again. No data was removed for this item."
+            let snapshot = await activityChecker.openFileSnapshot()
+            guard let url = item.url else {
+                return snapshot == nil ? OpenFileBlock.unverified.message("item") : nil
             }
-            if let url = item.url, snapshot.containsPath(within: url) {
-                if let processSummary = formatBlockingProcesses(snapshot.processes(within: url)) {
-                    return "In use by \(processSummary). Close the project or quit it to clean this item. No data was removed for this item."
-                }
-                return "In use by Xcode, a build, or a running Simulator. Close the project or quit Xcode to clean it. No data was removed for this item."
+            switch OpenFileBlock(for: url, in: snapshot) {
+            case nil:
+                return nil
+            case .unverified?:
+                return OpenFileBlock.unverified.message("item")
+            case .inUse(let processes)?:
+                let owner = processes.isEmpty ? "Xcode, a build, or a running Simulator" : OpenFileBlock.names(of: processes)
+                return "In use by \(owner). Close the project or quit it to clean this item. No data was removed for this item."
             }
-            return nil
         }
-    }
-
-    private func formatBlockingProcesses(_ processes: [OpenFileProcess]) -> String? {
-        guard !processes.isEmpty else { return nil }
-        let shown = processes.prefix(3).map(\.displayLabel).joined(separator: ", ")
-        let extra = processes.count - 3
-        return extra > 0 ? "\(shown), and \(extra) more" : shown
     }
 
     private func moveToTrash(_ item: DeveloperStorageItem, deletionMode: DeletionMode = .moveToTrash) -> DeveloperStorageCleanupResultItem {
@@ -314,50 +305,20 @@ public actor DeveloperStorageCleanupExecutor {
         guard let url = item.url else {
             return result(item, status: .failed, message: "The item has no filesystem location.")
         }
-        // attributesOfItem does not follow links, unlike fileExists.
-        if (try? fileManager.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType) == .typeSymbolicLink {
-            return result(item, status: .skipped, message: "The item is a symbolic link. LittleTidy never removes links.")
-        }
-        guard fileManager.fileExists(atPath: url.path) else {
-            return result(item, status: .skipped, message: "The item no longer exists.")
-        }
-
-        // A permanent delete stops halfway on files of another user or locked
-        // files. Moving the folder to the Trash renames only the top folder,
-        // so it still works; Finder asks for a password when emptying it.
-        var fellBackToTrash: DeletionObstacles?
-        if deletionMode == .permanentDelete {
-            let obstacles = deletionPreflight(url)
-            if !obstacles.isEmpty { fellBackToTrash = obstacles }
-        }
-        var trashedTo: URL?
+        let removal: FileRemover.Removal
         do {
-            if deletionMode == .permanentDelete, fellBackToTrash == nil {
-                try fileManager.removeItem(at: url)
-            } else {
-                var resultingURL: NSURL?
-                try fileManager.trashItem(at: url, resultingItemURL: &resultingURL)
-                trashedTo = resultingURL as URL?
-            }
+            removal = try remover.remove(url, mode: deletionMode)
+        } catch let refusal as FileRemover.Refusal {
+            return result(item, status: .skipped, message: refusal.localizedDescription)
         } catch {
             return result(item, status: .failed, message: remainingDataMessage(for: url, error: error))
         }
-        guard !fileManager.fileExists(atPath: url.path) else {
+        guard !removal.reappeared else {
             return result(item, status: .failed, message: "The item is still present after cleanup. Another process may have recreated it.")
         }
-        if let obstacles = fellBackToTrash {
-            return result(
-                item,
-                status: .removed,
-                message: "Moved to Trash instead of deleting permanently: \(obstacles.explanation), which only an administrator can delete. Finder asks for your password when you empty the Trash.",
-                movedToTrash: true,
-                originalPath: url.path,
-                trashPath: trashedTo?.path
-            )
-        }
-        return deletionMode == .permanentDelete
+        return removal.isPermanent
             ? result(item, status: .removed, message: "Permanently deleted.")
-            : result(item, status: .removed, message: "Moved to Trash. Empty the Trash to free this space.", movedToTrash: true, originalPath: url.path, trashPath: trashedTo?.path)
+            : result(item, status: .removed, message: "Moved to Trash. Empty the Trash to free this space.", movedToTrash: true, originalPath: url.path, trashPath: removal.trashURL?.path)
     }
 
     /// A failed permanent delete can leave part of a tree behind, for example

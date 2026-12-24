@@ -25,17 +25,17 @@ public struct TrashedItem: Sendable, Equatable {
     }
 }
 
-public final class TrashExecutor: @unchecked Sendable {
-    private let fileManager: FileManager
+public final class TrashExecutor: Sendable {
+    private let remover: FileRemover
     private let activityChecker: any DeveloperToolActivityChecking
     private let home: URL
 
     public init(
-        fileManager: FileManager = .default,
+        remover: FileRemover = FileRemover(),
         activityChecker: any DeveloperToolActivityChecking = DeveloperToolActivityChecker(),
         home: URL = FileManager.default.homeDirectoryForCurrentUser
     ) {
-        self.fileManager = fileManager
+        self.remover = remover
         self.activityChecker = activityChecker
         self.home = home
     }
@@ -52,7 +52,7 @@ public final class TrashExecutor: @unchecked Sendable {
         var skipped: [URL] = []
 
         for item in plan.items {
-            guard fileManager.fileExists(atPath: item.sourceURL.path) else {
+            guard FileManager.default.fileExists(atPath: item.sourceURL.path) else {
                 skipped.append(item.sourceURL)
                 continue
             }
@@ -65,25 +65,12 @@ public final class TrashExecutor: @unchecked Sendable {
             }
 
             do {
-                // Files of another user or locked files would stop a permanent
-                // delete halfway; such items go to the Trash instead, which
-                // the reported Trash URL makes visible.
-                if deletionMode == .permanentDelete,
-                   DeletionPreflight.obstacles(at: item.sourceURL).isEmpty {
-                    try fileManager.removeItem(at: item.sourceURL)
-                    trashed.append(TrashedItem(
-                        sourceURL: item.sourceURL,
-                        trashURL: item.sourceURL,
-                        isPermanentlyDeleted: true
-                    ))
-                } else {
-                    var resultingURL: NSURL?
-                    try fileManager.trashItem(at: item.sourceURL, resultingItemURL: &resultingURL)
-                    trashed.append(TrashedItem(
-                        sourceURL: item.sourceURL,
-                        trashURL: (resultingURL as URL?) ?? item.sourceURL
-                    ))
-                }
+                let removal = try remover.remove(item.sourceURL, mode: deletionMode)
+                trashed.append(TrashedItem(
+                    sourceURL: item.sourceURL,
+                    trashURL: removal.trashURL ?? item.sourceURL,
+                    isPermanentlyDeleted: removal.isPermanent
+                ))
             } catch {
                 failed.append((item.sourceURL, error))
             }
@@ -103,9 +90,9 @@ public final class TrashExecutor: @unchecked Sendable {
             return snapshot.isAppRunning(item.sourceURL) ? "This app or its background helper is open. Quit it and try again." : nil
         }
         if item.category == .duplicate || item.category == .largeFile {
-            return Self.openFileBlockingReason(for: item.sourceURL, snapshot: snapshot, noun: "file")
+            return OpenFileBlock(for: item.sourceURL, in: snapshot)?.message("file")
         }
-        if let app = item.owningAppURL, fileManager.fileExists(atPath: app.path) {
+        if let app = item.owningAppURL, FileManager.default.fileExists(atPath: app.path) {
             return "Kept because \(app.deletingPathExtension().lastPathComponent) was not removed."
         }
         return nil
@@ -126,17 +113,6 @@ public final class TrashExecutor: @unchecked Sendable {
         if DeepCleaningPolicy.requiresXcodeQuit(path, home: home), await activityChecker.isXcodeRunning() {
             return "Quit Xcode before cleaning this item."
         }
-        return Self.openFileBlockingReason(for: url, snapshot: snapshot, noun: "cache")
-    }
-
-    private static func openFileBlockingReason(for url: URL, snapshot: OpenFileSnapshot?, noun: String) -> String? {
-        guard let snapshot else {
-            return "LittleTidy could not check for open files, so it cannot confirm nothing is using this \(noun)."
-        }
-        guard snapshot.containsPath(within: url) else { return nil }
-        let processes = snapshot.processes(within: url)
-        return processes.isEmpty
-            ? "An app is using this \(noun). Quit it and try again."
-            : "In use by \(DeepCleaningPolicy.formatBlockingProcesses(processes)). Quit it and try again."
+        return OpenFileBlock(for: url, in: snapshot)?.message("cache")
     }
 }

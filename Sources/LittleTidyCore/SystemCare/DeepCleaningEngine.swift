@@ -287,7 +287,7 @@ public enum DeepCleaningPolicy {
 
         if hasOpenFiles {
             if !processes.isEmpty {
-                let formatted = formatBlockingProcesses(processes)
+                let formatted = OpenFileBlock.names(of: processes)
                 warnings.append("Currently held open by \(formatted). Close the process before removing.")
             } else {
                 warnings.append("Currently held open by a running process. Close it before removing.")
@@ -304,14 +304,6 @@ public enum DeepCleaningPolicy {
             hasOpenFiles: hasOpenFiles,
             blockingProcesses: processes
         )
-    }
-
-    public static func formatBlockingProcesses(_ processes: [OpenFileProcess]) -> String {
-        let labels = processes.prefix(3).map(\.displayLabel)
-        if processes.count > 3 {
-            return labels.joined(separator: ", ") + " (+\(processes.count - 3) more)"
-        }
-        return labels.joined(separator: ", ")
     }
 
     /// Normalized and spelled as the kernel spells it, for comparisons only.
@@ -547,7 +539,7 @@ public actor DeepCleaningExecutor {
             if assessment.hasOpenFiles {
                 let message = assessment.blockingProcesses.isEmpty
                     ? "In use by a running process. Close it and try again."
-                    : "In use by \(DeepCleaningPolicy.formatBlockingProcesses(assessment.blockingProcesses)). Quit it and try again."
+                    : "In use by \(OpenFileBlock.names(of: assessment.blockingProcesses)). Quit it and try again."
                 results.append(DeepCleaningItemResult(
                     path: url.path,
                     name: entry.name,
@@ -573,48 +565,17 @@ public actor DeepCleaningExecutor {
                 continue
             }
 
-            if deletionMode == .permanentDelete {
-                // Refuse up front rather than delete part of the item.
-                let obstacles = DeletionPreflight.obstacles(at: url)
-                guard obstacles.isEmpty else {
-                    results.append(DeepCleaningItemResult(
-                        path: url.path,
-                        name: entry.name,
-                        bytes: bytes,
-                        status: .failed,
-                        message: "Not deleted: \(obstacles.explanation), which only an administrator can delete.",
-                        movedToTrash: false,
-                        trashPath: nil
-                    ))
-                    continue
-                }
-            }
-
             do {
-                if deletionMode == .permanentDelete {
-                    try fileManager.removeItem(at: url)
-                    results.append(DeepCleaningItemResult(
-                        path: url.path,
-                        name: entry.name,
-                        bytes: bytes,
-                        status: .removed,
-                        message: "Permanently deleted.",
-                        movedToTrash: false,
-                        trashPath: nil
-                    ))
-                } else {
-                    var resultingURL: NSURL?
-                    try fileManager.trashItem(at: url, resultingItemURL: &resultingURL)
-                    results.append(DeepCleaningItemResult(
-                        path: url.path,
-                        name: entry.name,
-                        bytes: bytes,
-                        status: .removed,
-                        message: "Moved to Trash.",
-                        movedToTrash: true,
-                        trashPath: (resultingURL as URL?)?.path
-                    ))
-                }
+                let removal = try FileRemover().remove(url, mode: deletionMode)
+                results.append(DeepCleaningItemResult(
+                    path: url.path,
+                    name: entry.name,
+                    bytes: bytes,
+                    status: .removed,
+                    message: removal.isPermanent ? "Permanently deleted." : "Moved to Trash.",
+                    movedToTrash: !removal.isPermanent,
+                    trashPath: removal.trashURL?.path
+                ))
             } catch {
                 results.append(DeepCleaningItemResult(
                     path: url.path,
