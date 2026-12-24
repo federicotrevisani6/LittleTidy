@@ -6,7 +6,7 @@ A release is published automatically when a pull request that bumps the app vers
 
 The `CI & Release` workflow (`.github/workflows/ci.yml`) runs three jobs.
 
-1. **Build & Test**: `swift build` and `swift test`.
+1. **Build & Test**: `swift build`, `swift test` for the engine, and `xcodebuild test` for the app tests, which need the Xcode project. It runs on every pull request, whatever its base branch.
 2. **Detect release**: reads the version and build number from `LittleTidy.xcodeproj/project.xcproj` (`script/release_info.py`) and decides:
    - the tag `v<version>` already exists: no release;
    - no tag and no `release-notes/<version>.md`: the job fails, so a half-prepared bump is noticed;

@@ -3,8 +3,8 @@ name: CI & Release
 on:
   push:
     branches: [main]
+  # Every pull request, also one stacked on another branch.
   pull_request:
-    branches: [main]
 
 # A newer push cancels an older pull request run, but never a run on main:
 # cancelling a release halfway through could leave a tag without assets.
@@ -27,8 +27,18 @@ jobs:
           swift --version
       - name: Build
         run: swift build
-      - name: Test
+      - name: Test the engine
         run: swift test
+      # LittleTidyTests is hosted by the app, so only the Xcode project has it.
+      # The runner has no developer certificate: sign to run locally.
+      - name: Test the app
+        run: >-
+          xcodebuild test
+          -project LittleTidy.xcodeproj
+          -scheme LittleTidy
+          -destination platform=macOS
+          -only-testing:LittleTidyTests
+          CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
 
   # Decides whether this push to main ships a release. A release happens when the
   # version in the Xcode project has no tag yet. Merging a pull request that does
