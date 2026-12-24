@@ -13,7 +13,7 @@ The `CI & Release` workflow (`.github/workflows/ci.yml`) runs three jobs.
    - the build number is not greater than the latest one in `appcast.xml`: the job fails, because Sparkle only offers higher build numbers;
    - otherwise: release.
 3. **Release** (only when a release is due), through `script/package_release.sh`:
-   - archives a universal app, adds the privileged helper, and signs everything with Developer ID with the hardened runtime;
+   - archives a universal app, adds the property list that lets the app remove the retired administrator service, and signs everything with Developer ID with the hardened runtime;
    - notarizes and staples the app, and Gatekeeper-checks it;
    - builds the DMG, signs, notarizes and staples it;
    - generates the Sparkle appcast with the EdDSA signature;
