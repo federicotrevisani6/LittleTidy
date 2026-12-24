@@ -75,6 +75,20 @@ struct FileRemoverTests {
         #expect(FileManager.default.fileExists(atPath: file.path))
     }
 
+    @Test("a locked item is told to unlock, because the Trash refuses it too")
+    func lockedItemAdvice() throws {
+        let (folder, file) = try makeFolder(lockedFile: true)
+        defer { chflags(file.path, 0) }
+        func message(_ url: URL) -> String {
+            do { _ = try FileRemover().remove(url, mode: .permanentDelete); return "" } catch { return error.localizedDescription }
+        }
+        #expect(message(file).contains("Unlock it"))
+        #expect(!message(file).contains("Trash"))
+        #expect(message(folder).contains("1 file is locked"))
+        #expect(message(folder).contains("Move to Trash"))
+        #expect(FileManager.default.fileExists(atPath: file.path))
+    }
+
     @Test("open files block, and so does a missing snapshot")
     func openFileBlock() {
         let url = URL(fileURLWithPath: "/tmp/item")

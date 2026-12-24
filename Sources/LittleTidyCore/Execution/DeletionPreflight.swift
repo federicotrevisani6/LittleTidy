@@ -9,11 +9,14 @@ public struct DeletionObstacles: Equatable, Sendable {
     public let lockedCount: Int
     /// Owner names, or "UID n" for accounts that no longer exist.
     public let owners: [String]
+    /// The item itself is locked, not only something inside it.
+    public let isItemLocked: Bool
 
-    public init(foreignOwnedCount: Int = 0, lockedCount: Int = 0, owners: [String] = []) {
+    public init(foreignOwnedCount: Int = 0, lockedCount: Int = 0, owners: [String] = [], isItemLocked: Bool = false) {
         self.foreignOwnedCount = foreignOwnedCount
         self.lockedCount = lockedCount
         self.owners = owners
+        self.isItemLocked = isItemLocked
     }
 
     public var isEmpty: Bool { foreignOwnedCount == 0 && lockedCount == 0 }
@@ -54,6 +57,7 @@ public enum DeletionPreflight {
         }
 
         inspect(url.path)
+        let isItemLocked = locked > 0
         if let enumerator = FileManager.default.enumerator(atPath: url.path) {
             for case let relative as String in enumerator {
                 inspect(url.appendingPathComponent(relative).path)
@@ -66,6 +70,6 @@ public enum DeletionPreflight {
             }
             return "UID \(uid), an account that no longer exists"
         }
-        return DeletionObstacles(foreignOwnedCount: foreign, lockedCount: locked, owners: owners)
+        return DeletionObstacles(foreignOwnedCount: foreign, lockedCount: locked, owners: owners, isItemLocked: isItemLocked)
     }
 }

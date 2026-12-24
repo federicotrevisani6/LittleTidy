@@ -29,8 +29,11 @@ public struct FileRemover: Sendable {
                 "The item no longer exists."
             case .symbolicLink:
                 "The item is a symbolic link. LittleTidy never removes links."
+            case .obstacles(let obstacles) where obstacles.isItemLocked:
+                // macOS cannot move a locked item to the Trash either.
+                "Not deleted: the item is locked. Unlock it with Get Info in Finder, then try again."
             case .obstacles(let obstacles):
-                "Not deleted: \(obstacles.explanation), so a permanent delete would stop halfway. Choose Move to Trash instead."
+                "Not deleted: \(obstacles.explanation). You can try Move to Trash instead."
             }
         }
     }
