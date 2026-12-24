@@ -40,12 +40,12 @@ public final class TrashExecutor: @unchecked Sendable {
         self.home = home
     }
 
-    /// Caches belong to apps and tools that may be running, so each one passes
-    /// `cacheBlockingReason` first. An open app is kept, and an app's data is
-    /// kept while the app is still there. Without an open-file snapshot no
-    /// cache and no app is removed.
+    /// Nothing in use is removed: caches, duplicates and large files with an
+    /// open file are kept, and so is an open app. An app's data is kept while
+    /// the app is still there. Without an open-file snapshot none of the
+    /// checked items is removed.
     public func execute(_ plan: TrashPlan, deletionMode: DeletionMode = .moveToTrash) async -> TrashExecutionResult {
-        let needsSnapshot = plan.items.contains { $0.category == .cache || Self.isApp($0.sourceURL) }
+        let needsSnapshot = plan.items.contains { $0.category != .unusedApp || Self.isApp($0.sourceURL) }
         let snapshot = needsSnapshot ? await activityChecker.openFileSnapshot() : nil
         var trashed: [TrashedItem] = []
         var failed: [(url: URL, error: Error)] = []
@@ -102,6 +102,9 @@ public final class TrashExecutor: @unchecked Sendable {
             }
             return snapshot.isAppRunning(item.sourceURL) ? "This app or its background helper is open. Quit it and try again." : nil
         }
+        if item.category == .duplicate || item.category == .largeFile {
+            return Self.openFileBlockingReason(for: item.sourceURL, snapshot: snapshot, noun: "file")
+        }
         if let app = item.owningAppURL, fileManager.fileExists(atPath: app.path) {
             return "Kept because \(app.deletingPathExtension().lastPathComponent) was not removed."
         }
@@ -123,13 +126,17 @@ public final class TrashExecutor: @unchecked Sendable {
         if DeepCleaningPolicy.requiresXcodeQuit(path, home: home), await activityChecker.isXcodeRunning() {
             return "Quit Xcode before cleaning this item."
         }
+        return Self.openFileBlockingReason(for: url, snapshot: snapshot, noun: "cache")
+    }
+
+    private static func openFileBlockingReason(for url: URL, snapshot: OpenFileSnapshot?, noun: String) -> String? {
         guard let snapshot else {
-            return "LittleTidy could not check for open files, so it cannot confirm nothing is using this cache."
+            return "LittleTidy could not check for open files, so it cannot confirm nothing is using this \(noun)."
         }
         guard snapshot.containsPath(within: url) else { return nil }
         let processes = snapshot.processes(within: url)
         return processes.isEmpty
-            ? "An app has files open inside this cache. Quit it and try again."
+            ? "An app is using this \(noun). Quit it and try again."
             : "In use by \(DeepCleaningPolicy.formatBlockingProcesses(processes)). Quit it and try again."
     }
 }

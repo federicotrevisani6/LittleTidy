@@ -180,6 +180,46 @@ struct ScannerAndTrashPlanTests {
         #expect(!FileManager.default.fileExists(atPath: file.path))
     }
 
+    @Test("an open duplicate or large file is kept, and so is everything without a check", arguments: [CleanupCategory.duplicate, .largeFile])
+    func openFilesAreKept(category: CleanupCategory) async throws {
+        let directory = try TemporaryDirectory()
+        let open = directory.url.appendingPathComponent("open.bin")
+        let idle = directory.url.appendingPathComponent("idle.bin")
+        for file in [open, idle] { try Data("x".utf8).write(to: file) }
+        let plan = TrashPlan(items: [open, idle].map {
+            TrashPlanItem(sourceURL: $0, bytes: 1, category: category, reason: "test")
+        })
+        func execute(_ snapshot: OpenFileSnapshot?) async -> TrashExecutionResult {
+            await TrashExecutor(activityChecker: FixedActivity(snapshot: snapshot)).execute(plan, deletionMode: .permanentDelete)
+        }
+
+        let unverified = await execute(nil)
+        #expect(unverified.trashed.isEmpty)
+        #expect(unverified.failed.map(\.url) == [open, idle])
+
+        let player = OpenFileProcess(pid: 42, command: "Player")
+        let result = await execute(OpenFileSnapshot(entries: [OpenFileEntry(path: open.path, process: player)]))
+        #expect(result.trashed.map(\.sourceURL) == [idle])
+        #expect(result.failed.map(\.url) == [open])
+        #expect(result.failed.first?.error.localizedDescription.contains("Player") == true)
+        #expect(FileManager.default.fileExists(atPath: open.path))
+        #expect(!FileManager.default.fileExists(atPath: idle.path))
+    }
+
+    @Test("a large file this process really has open is kept")
+    func reallyOpenFileIsKept() async throws {
+        let file = try TemporaryDirectory().url.appendingPathComponent("movie.mov")
+        try Data("x".utf8).write(to: file)
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        let plan = TrashPlan(items: [TrashPlanItem(sourceURL: file, bytes: 1, category: .largeFile, reason: "test")])
+
+        let result = await TrashExecutor().execute(plan, deletionMode: .permanentDelete)
+
+        #expect(result.trashed.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: file.path))
+    }
+
     @Test("trash executor supports permanent deletion mode skipping trash")
     func trashExecutorSupportsPermanentDeletion() async throws {
         let directory = try TemporaryDirectory()
@@ -218,4 +258,11 @@ struct ScannerAndTrashPlanTests {
             #expect(FullDiskAccess.settingsHint == nil)
         }
     }
+}
+
+private struct FixedActivity: DeveloperToolActivityChecking {
+    let snapshot: OpenFileSnapshot?
+
+    func isXcodeRunning() async -> Bool { false }
+    func openFileSnapshot() async -> OpenFileSnapshot? { snapshot }
 }
