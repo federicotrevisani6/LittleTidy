@@ -576,8 +576,8 @@ struct DeveloperStorageReclaimTests {
         #expect(FileManager.default.fileExists(atPath: locked.path))
     }
 
-    @Test("permanent delete falls back to the Trash when files cannot be deleted without an administrator")
-    func permanentDeleteFallsBackToTrash() async throws {
+    @Test("permanent delete is refused, not turned into a Trash move, when files cannot be deleted")
+    func permanentDeleteIsRefused() async throws {
         let root = try TemporaryDirectory().url
         let cache = root.appendingPathComponent("SomeCache", isDirectory: true)
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
@@ -587,14 +587,14 @@ struct DeveloperStorageReclaimTests {
         let result = await DeveloperStorageCleanupExecutor(
             activityChecker: StubActivityChecker(isRunning: false),
             freeSpace: { nil },
-            deletionPreflight: { _ in obstacles }
+            remover: FileRemover(obstacles: { _ in obstacles })
         ).execute(items: [trashItem(category: .derivedData, url: cache, decision: DeveloperStoragePolicy().decision(for: .derivedData))], deletionMode: .permanentDelete)
 
         let item = try #require(result.items.first)
-        #expect(item.status == .removed)
-        #expect(item.movedToTrash)
+        #expect(item.status == .skipped)
+        #expect(!item.movedToTrash)
         #expect(item.message.contains("3 files belong to root"))
-        #expect(!FileManager.default.fileExists(atPath: cache.path))
+        #expect(FileManager.default.fileExists(atPath: cache.appendingPathComponent("blob").path))
     }
 
     // MARK: Symbolic links

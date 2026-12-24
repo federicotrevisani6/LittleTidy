@@ -136,9 +136,13 @@ try fileManager.trashItem(at: url, resultingItemURL: &resultingURL)
 ### 4.2 Permanent Deletion (Strictly Opt-In)
 - By default, the option to permanently delete is hidden and disabled (`allowPermanentDeletion = false`).
 - If enabled in Settings, the user can toggle `deletionMode = .permanentDelete`.
+- An item with files that are locked or belong to another account is kept whole, with the reason. It is never moved to the Trash instead.
 - When active, the UI displays clear warnings indicating that files will bypass the Trash and cannot be recovered.
 
-### 4.3 Emptying the Trash (separate from the toggle)
+### 4.3 One Removal Step
+`TrashExecutor`, `DeveloperStorageCleanupExecutor`, `DeepCleaningExecutor` and `EverydaySpaceCleanupExecutor` decide whether an item may go, then remove it through `FileRemover`. It refuses links and missing items, refuses a permanent delete that would stop halfway, and never swaps one kind of removal for the other. Do not call `trashItem` or `removeItem` on user files anywhere else, apart from `TrashEmptier` (4.4).
+
+### 4.4 Emptying the Trash (separate from the toggle)
 - The Smart Care Trash card can empty the user's own `~/.Trash`. This is permanent and is independent of `allowPermanentDeletion`: the toggle neither enables nor disables it, and emptying never changes the toggle.
 - It has its own confirmation sheet stating item count, size and that it cannot be undone. Items LittleTidy moved to the Trash in its last cleanup are listed first, because they are the user's only undo for that run.
 - Only the items in the list the user confirmed are removed, matched by name and file identity. Anything that reaches the Trash later, or whose size changed since, is kept and reported.

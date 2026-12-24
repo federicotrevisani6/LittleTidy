@@ -1022,11 +1022,10 @@ final class ScanReviewStore {
             self.cleanupReportItems = existingReportItems + newReportItems
             self.items = self.items.compactMap { self.itemAfterCleanup($0, trashedSourcePaths: trashedSourcePaths) }
             let inTrash = result.trashed.filter { !$0.isPermanentlyDeleted }
-            if !mode.isPermanent || !inTrash.isEmpty {
+            if !mode.isPermanent {
                 self.lastCleanupTrashPaths = Set(inTrash.map { $0.trashURL.standardizedFileURL.path })
             }
             self.isCleaning = false
-            // Locked items go to the Trash even in permanent mode, so count both.
             let deletedCount = result.trashed.count - inTrash.count
             var parts: [String] = []
             if deletedCount > 0 { parts.append("\(deletedCount) permanently deleted") }

@@ -167,7 +167,7 @@ struct EverydayCleanupTests {
     }
 
     /// A trash that moves into a temp folder, never the real Trash.
-    private func fakeTrash(_ folder: URL) -> EverydaySpaceCleanupExecutor.Trasher {
+    private func fakeTrash(_ folder: URL) -> FileRemover.Trasher {
         { url in
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let destination = folder.appendingPathComponent(url.lastPathComponent)
@@ -259,7 +259,7 @@ struct EverydayCleanupTests {
         let bad = root.appendingPathComponent("bad.dmg"), good = root.appendingPathComponent("good.dmg")
         try write(bad); try write(good)
         let base = fakeTrash(trash)
-        let flaky: EverydaySpaceCleanupExecutor.Trasher = { url in
+        let flaky: FileRemover.Trasher = { url in
             if url.lastPathComponent == "bad.dmg" { throw CocoaError(.fileWriteNoPermission) }
             return try base(url)
         }

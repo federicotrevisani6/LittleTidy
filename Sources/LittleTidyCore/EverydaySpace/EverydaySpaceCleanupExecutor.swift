@@ -16,29 +16,21 @@ extension DeveloperToolActivityChecker: EverydayActivityChecking {}
 /// Everything here goes to the Trash: the permanent-delete setting does not
 /// apply to these personal files.
 public actor EverydaySpaceCleanupExecutor {
-    public typealias Trasher = @Sendable (URL) throws -> URL?
-
     private let allowedRoots: [URL]
     private let activity: any EverydayActivityChecking
-    private let trash: Trasher
+    private let remover: FileRemover
     private let runningBundleIDs: @Sendable () -> Set<String>
 
     public init(
         allowedRoots: [URL],
         activity: any EverydayActivityChecking = DeveloperToolActivityChecker(),
         runningBundleIDs: @escaping @Sendable () -> Set<String> = { [] },
-        trash: @escaping Trasher = EverydaySpaceCleanupExecutor.systemTrash
+        trash: @escaping FileRemover.Trasher = FileRemover.systemTrash
     ) {
         self.allowedRoots = allowedRoots
         self.activity = activity
         self.runningBundleIDs = runningBundleIDs
-        self.trash = trash
-    }
-
-    public static let systemTrash: Trasher = { url in
-        var resulting: NSURL?
-        try FileManager.default.trashItem(at: url, resultingItemURL: &resulting)
-        return resulting as URL?
+        remover = FileRemover(trash: trash)
     }
 
     public func execute(items: [EverydaySpaceItem]) async -> DeveloperStorageCleanupResult {
@@ -57,14 +49,8 @@ public actor EverydaySpaceCleanupExecutor {
 
         guard item.isSelectable else { return skipped("LittleTidy does not remove this item.") }
         guard isInsideAllowedRoot(item.url) else { return skipped("It is outside the folders LittleTidy cleans, so it was left alone.") }
-        guard !FileSizing.isSymbolicLink(item.url) else { return skipped("It is a symbolic link. LittleTidy never removes links.") }
-        guard FileManager.default.fileExists(atPath: item.url.path) else { return skipped("It no longer exists.") }
-
-        guard let snapshot = await activity.openFileSnapshot() else {
-            return skipped("LittleTidy could not check for open files, so it cannot confirm nothing is using this. Nothing was removed.")
-        }
-        if snapshot.containsPath(within: item.url) {
-            return skipped("An app has files open inside this item. Quit it and try again.")
+        if let block = OpenFileBlock(for: item.url, in: await activity.openFileSnapshot()) {
+            return skipped(block.message("item"))
         }
         if let bundleID = item.bundleID, runningBundleIDs().contains(where: { $0.caseInsensitiveCompare(bundleID) == .orderedSame }) {
             return skipped("The app this data belongs to is running again. Quit it first.")
@@ -74,8 +60,8 @@ public actor EverydaySpaceCleanupExecutor {
         }
 
         do {
-            let destination = try trash(item.url)
-            guard !FileManager.default.fileExists(atPath: item.url.path) else {
+            let removal = try remover.remove(item.url, mode: .moveToTrash)
+            guard !removal.reappeared else {
                 return .init(itemID: item.id, name: item.name, bytes: item.bytes, status: .failed,
                              message: "It is still present after the move. Another process may have recreated it.")
             }
@@ -83,8 +69,10 @@ public actor EverydaySpaceCleanupExecutor {
                 itemID: item.id, name: item.name, bytes: item.bytes, status: .removed,
                 message: "Moved to Trash. Empty the Trash to free this space.",
                 movedToTrash: true, allocatedBytes: item.bytes,
-                originalPath: item.url.path, trashPath: destination?.path
+                originalPath: item.url.path, trashPath: removal.trashURL?.path
             )
+        } catch let refusal as FileRemover.Refusal {
+            return skipped(refusal.localizedDescription)
         } catch {
             return .init(itemID: item.id, name: item.name, bytes: item.bytes, status: .failed,
                          message: "Could not move it to the Trash: \(error.localizedDescription)")

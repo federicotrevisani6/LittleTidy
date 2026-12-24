@@ -65,7 +65,8 @@ Not yet described below: `Sources/LittleTidyCore/SystemCare/` (`BoundedCommandRu
 
 #### Execution (`Sources/LittleTidyCore/Execution/`)
 - [`TrashPlanBuilder.swift`](../Sources/LittleTidyCore/Execution/TrashPlanBuilder.swift): Validates that candidates are inside approved roots, are not system apps, are not symlinks, and will not wipe out an entire duplicate group.
-- [`TrashExecutor.swift`](../Sources/LittleTidyCore/Execution/TrashExecutor.swift): Executes trash plan via `FileManager.default.trashItem(at:resultingItemURL:)` (or `removeItem` if permanent deletion was requested). Caches need a fresh open-file snapshot with nothing open inside, and Xcode closed when Xcode owns them. Returns `trashed`, `failed`, and `skipped` lists.
+- [`FileRemover.swift`](../Sources/LittleTidyCore/Execution/FileRemover.swift): The one step that moves reviewed files to the Trash or deletes them, and `OpenFileBlock`, the shared open-file check.
+- [`TrashExecutor.swift`](../Sources/LittleTidyCore/Execution/TrashExecutor.swift): Executes a trash plan through `FileRemover`. Caches need a fresh open-file snapshot with nothing open inside, and Xcode closed when Xcode owns them. Returns `trashed`, `failed`, and `skipped` lists.
 - [`DeveloperStorageCleanupExecutor.swift`](../Sources/LittleTidyCore/Execution/DeveloperStorageCleanupExecutor.swift): Actor executing developer storage deletions:
   - Applies each item's `xcodeActivityRule` before acting on it: `requiresXcodeQuit` items are skipped while Xcode runs; `openFileCheck` items need a fresh open-file snapshot with nothing open inside them (the Xcode lock guard).
   - Handles `.trash` mechanism items.

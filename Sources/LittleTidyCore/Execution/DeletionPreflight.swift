@@ -21,10 +21,10 @@ public struct DeletionObstacles: Equatable, Sendable {
     public var explanation: String {
         var parts: [String] = []
         if foreignOwnedCount > 0 {
-            parts.append("\(foreignOwnedCount) files belong to \(owners.isEmpty ? "another user" : owners.joined(separator: ", "))")
+            parts.append("\(foreignOwnedCount == 1 ? "1 file belongs" : "\(foreignOwnedCount) files belong") to \(owners.isEmpty ? "another user" : owners.joined(separator: ", "))")
         }
         if lockedCount > 0 {
-            parts.append("\(lockedCount) files are locked")
+            parts.append(lockedCount == 1 ? "1 file is locked" : "\(lockedCount) files are locked")
         }
         return parts.joined(separator: " and ")
     }
