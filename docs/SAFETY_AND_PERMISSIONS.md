@@ -67,6 +67,9 @@ if selectedIDs == groupIDs {
 ```
 At least one file in every duplicate group must remain untouched.
 
+### 2.5 Files in Use
+`TrashExecutor` keeps a cache, duplicate, large file or app that is in use. It needs a fresh open-file snapshot, and a failed snapshot blocks all of them. The snapshot sees open files only: an app that read a file and closed it does not count.
+
 ---
 
 ## 3. Real-Time App Leftover Detection (`AppTrashWatcher`)
