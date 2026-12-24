@@ -5,7 +5,6 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @State private var store = ScanReviewStore()
     @State private var systemCare = SystemCareStore()
-    @Bindable private var physicalCleaning = PhysicalCleaningController.shared
     @State private var showingDeepCleaning = false
     @State private var isDropTargeted = false
 
@@ -62,7 +61,7 @@ struct ContentView: View {
 
                         if store.selectedSection != .smartCare {
                         Button {
-                            if store.selectedSection.isSystemCare { systemCare.scan() }
+                            if store.selectedSection == .systemDiagnosis { systemCare.scan() }
                             else { store.startOrCancelScan() }
                         } label: {
                             Label(
@@ -100,9 +99,6 @@ struct ContentView: View {
         .sheet(item: $store.pendingUninstallEvent) { event in
             AppLeftoverPromptView(event: event, store: store)
         }
-        .sheet(isPresented: $physicalCleaning.showSetupSheet) {
-            PhysicalCleaningSetupSheet(controller: physicalCleaning)
-        }
         .sheet(isPresented: $showingDeepCleaning) {
             StorageFolderBrowser(root: StorageFolderBrowser.defaultDeepCleaningRoot, startInDeepCleaning: true)
         }
@@ -111,7 +107,7 @@ struct ContentView: View {
         }
     }
 
-    private var isActiveScan: Bool { store.selectedSection.isSystemCare ? systemCare.isScanning : store.isScanning }
+    private var isActiveScan: Bool { store.selectedSection == .systemDiagnosis ? systemCare.isScanning : store.isScanning }
 
     private func handleDrop(providers: [NSItemProvider]) -> Bool {
         Task { @MainActor in

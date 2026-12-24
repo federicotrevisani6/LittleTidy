@@ -31,6 +31,9 @@ When the user approves folders to scan (e.g. via `NSOpenPanel`), LittleTidy pres
 - Restores and resolves the bookmark at startup with `URL(resolvingBookmarkData:options:bookmarkDataIsStale:)`.
 - Activates security scope using `startAccessingSecurityScopedResource()` when accessing the resource and releases it with `stopAccessingSecurityScopedResource()`.
 
+### 1.3 No Administrator Service
+LittleTidy never asks for administrator rights. Versions up to 0.11.0 had an optional service; `RetiredAdministratorService` unregisters it at launch. Locations that need those rights are shown as unknown.
+
 ---
 
 ## 2. Hard Filesystem Boundaries & Exclusions

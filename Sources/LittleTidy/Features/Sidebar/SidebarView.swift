@@ -40,7 +40,7 @@ private struct SidebarRow: View {
 
     private func badgeText(for section: SidebarSection) -> String {
         switch section {
-        case .systemDiagnosis, .maintenance, .protection:
+        case .systemDiagnosis:
             return ""
         case .smartCare:
             if store.isScanning { return "…" }

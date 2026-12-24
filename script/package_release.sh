@@ -124,12 +124,10 @@ xcodebuild archive \
   ONLY_ACTIVE_ARCH=NO \
   ARCHS="arm64 x86_64"
 
-swift build -c release --product LittleTidyHelper --arch arm64 --arch x86_64
-HELPER_BINARY="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/LittleTidyHelper"
-mkdir -p "$APP_PATH/Contents/Library/HelperTools" "$APP_PATH/Contents/Library/LaunchDaemons"
-cp "$HELPER_BINARY" "$APP_PATH/Contents/Library/HelperTools/LittleTidyHelper"
+# Only the property list of the retired administrator service: the app needs it
+# to remove a service that an older version registered.
+mkdir -p "$APP_PATH/Contents/Library/LaunchDaemons"
 cp "$ROOT_DIR/Support/com.federicotrevisani.LittleTidy.Helper.plist" "$APP_PATH/Contents/Library/LaunchDaemons/"
-codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" --identifier com.federicotrevisani.LittleTidy.Helper "$APP_PATH/Contents/Library/HelperTools/LittleTidyHelper"
 
 echo "Re-signing embedded frameworks, helpers, and app bundle inside-out with secure timestamp..."
 
