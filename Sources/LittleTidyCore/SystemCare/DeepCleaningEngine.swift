@@ -337,6 +337,9 @@ public struct DeepCleaningItemResult: Identifiable, Sendable, Equatable {
     public let movedToTrash: Bool
     public let trashPath: String?
 
+    /// The message says what happened, so nothing else is claimed next to it.
+    public var reportLine: String { "\(name): \(message)" }
+
     public init(
         path: String,
         name: String,

@@ -760,10 +760,10 @@ private struct DeletionSafetySettingsTab: View {
                 deletionMode: .permanentDelete,
                 allowPermanentDeletion: allowed
             )
-            let kept = result.skipped + result.failed
-            forceDeleteHadProblems = !kept.isEmpty
+            let notRemoved = result.skipped + result.failed
+            forceDeleteHadProblems = !notRemoved.isEmpty
             forceDeleteResultMessage = (["Permanently deleted \(result.removed.count) of \(urls.count) items."]
-                + kept.map { "\($0.name) was kept: \($0.message)" }).joined(separator: "\n")
+                + notRemoved.map(\.reportLine)).joined(separator: "\n")
             droppedURLsToForceDelete = []
         }
     }
