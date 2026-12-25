@@ -399,6 +399,8 @@ public actor DeepCleaningExecutor {
     private let home: URL
     private let openFileSnapshotProvider: @Sendable () async -> OpenFileSnapshot?
     private let isXcodeRunning: @Sendable () async -> Bool
+    private let remover: FileRemover
+    private let maxSnapshotAge: Duration?
     private let fileManager = FileManager.default
 
     public init(
@@ -409,8 +411,12 @@ public actor DeepCleaningExecutor {
         },
         isXcodeRunning: @escaping @Sendable () async -> Bool = {
             await DeveloperToolActivityChecker().isXcodeRunning()
-        }
+        },
+        remover: FileRemover = FileRemover(),
+        maxSnapshotAge: Duration? = nil
     ) {
+        self.remover = remover
+        self.maxSnapshotAge = maxSnapshotAge
         self.allowedRoots = allowedRoots.map(\.standardizedFileURL)
         self.home = home.standardizedFileURL
         self.openFileSnapshotProvider = openFileSnapshotProvider
@@ -427,7 +433,9 @@ public actor DeepCleaningExecutor {
         },
         isXcodeRunning: @escaping @Sendable () async -> Bool = {
             await DeveloperToolActivityChecker().isXcodeRunning()
-        }
+        },
+        remover: FileRemover = FileRemover(),
+        maxSnapshotAge: Duration? = nil
     ) {
         self.init(
             // Shortest first, so a picked folder is never mistaken for a root.
@@ -435,7 +443,9 @@ public actor DeepCleaningExecutor {
                 .sorted { $0.path.count < $1.path.count },
             home: home,
             openFileSnapshotProvider: openFileSnapshotProvider,
-            isXcodeRunning: isXcodeRunning
+            isXcodeRunning: isXcodeRunning,
+            remover: remover,
+            maxSnapshotAge: maxSnapshotAge
         )
     }
 
@@ -467,7 +477,8 @@ public actor DeepCleaningExecutor {
         }
 
         // Fail-closed open-file check: without a snapshot we refuse to delete arbitrary files.
-        guard let openFiles = await openFileSnapshotProvider() else {
+        var recentOpenFiles = RecentOpenFiles(maxAge: maxSnapshotAge, read: openFileSnapshotProvider)
+        guard await recentOpenFiles.snapshot() != nil else {
             return DeepCleaningExecutionResult(
                 items: entries.map {
                     DeepCleaningItemResult(
@@ -510,6 +521,19 @@ public actor DeepCleaningExecutor {
                     bytes: bytes,
                     status: .skipped,
                     message: "Item no longer exists.",
+                    movedToTrash: false,
+                    trashPath: nil
+                ))
+                continue
+            }
+
+            guard let openFiles = await recentOpenFiles.snapshot() else {
+                results.append(DeepCleaningItemResult(
+                    path: url.path,
+                    name: entry.name,
+                    bytes: bytes,
+                    status: .skipped,
+                    message: OpenFileBlock.unverified.message("item"),
                     movedToTrash: false,
                     trashPath: nil
                 ))
@@ -566,7 +590,7 @@ public actor DeepCleaningExecutor {
             }
 
             do {
-                let removal = try FileRemover().remove(url, mode: deletionMode)
+                let removal = try remover.remove(url, mode: deletionMode)
                 results.append(DeepCleaningItemResult(
                     path: url.path,
                     name: entry.name,

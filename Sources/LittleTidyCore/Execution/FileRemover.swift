@@ -81,6 +81,33 @@ public struct FileRemover: Sendable {
     }
 }
 
+/// The open files during one cleanup run. A long run reads them again, so a
+/// file opened after it started is still noticed.
+struct RecentOpenFiles {
+    private let maxAge: Duration
+    private let read: @Sendable () async -> OpenFileSnapshot?
+    private var last: (snapshot: OpenFileSnapshot?, startedAt: ContinuousClock.Instant)?
+
+    /// Two seconds by default: one reading takes about half a second, too slow
+    /// to repeat for every item.
+    init(maxAge: Duration?, read: @escaping @Sendable () async -> OpenFileSnapshot?) {
+        self.maxAge = maxAge ?? .seconds(2)
+        self.read = read
+    }
+
+    /// Fails closed: after one failed reading, the rest of the run gets nil.
+    mutating func snapshot(readAgain: Bool = false) async -> OpenFileSnapshot? {
+        if let last {
+            guard last.snapshot != nil else { return nil }
+            if !readAgain, last.startedAt.duration(to: .now) < maxAge { return last.snapshot }
+        }
+        let startedAt = ContinuousClock.now
+        let snapshot = await read()
+        last = (snapshot, startedAt)
+        return snapshot
+    }
+}
+
 /// Why an item must stay: something uses it, or nobody could check.
 enum OpenFileBlock: Equatable {
     case unverified
@@ -96,7 +123,7 @@ enum OpenFileBlock: Equatable {
     func message(_ noun: String) -> String {
         switch self {
         case .unverified:
-            "LittleTidy could not check for open files, so it cannot confirm nothing is using this \(noun). Nothing was removed."
+            "LittleTidy could not check for open files, so it cannot confirm nothing is using this \(noun). It was not removed."
         case .inUse(let processes) where processes.isEmpty:
             "An app has this \(noun), or a file inside it, open. Quit it and try again."
         case .inUse(let processes):
