@@ -65,7 +65,7 @@ extension ScanReviewStore {
 
         if let date = developerStorageInventory.latestLocalSnapshotAt {
             inputs.headlineText[.snapshots] = date.formatted(date: .abbreviated, time: .omitted)
-            inputs.infoText[.snapshots] = "Latest local snapshot. macOS releases this space itself when it is needed."
+            inputs.infoText[.snapshots] = "Latest local snapshot."
         }
         let startupCount = startupItems.isEmpty ? startupItemCount : startupItems.count
         if startupCount > 0 {

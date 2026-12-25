@@ -75,6 +75,93 @@ struct FileRemoverTests {
         #expect(FileManager.default.fileExists(atPath: file.path))
     }
 
+    // MARK: During a long run
+
+    private func files(_ count: Int) throws -> [URL] {
+        let folder = try TemporaryDirectory().url
+        return try (0..<count).map {
+            let file = folder.appendingPathComponent("file-\($0)")
+            try Data("x".utf8).write(to: file)
+            return file
+        }
+    }
+
+    private func plan(_ urls: [URL], _ category: CleanupCategory) -> TrashPlan {
+        TrashPlan(items: urls.map { TrashPlanItem(sourceURL: $0, bytes: 1, category: category, reason: "test") })
+    }
+
+    private func entries(_ urls: [URL]) -> [StorageFolderEntry] {
+        urls.map { StorageFolderEntry(path: $0.path, kind: .file, canExplore: false, bytes: 1) }
+    }
+
+    @Test("a duplicate opened after the run started is kept once the list is too old")
+    func duplicateOpenedLater() async throws {
+        let urls = try files(2)
+        let activity = ScriptedOpenFiles([OpenFileSnapshot(paths: ["/idle"]), OpenFileSnapshot(paths: [urls[1].path])])
+        let result = await TrashExecutor(activityChecker: activity, maxSnapshotAge: .zero)
+            .execute(plan(urls, .duplicate), deletionMode: .permanentDelete)
+        #expect(result.trashed.map(\.sourceURL) == [urls[0]])
+        #expect(FileManager.default.fileExists(atPath: urls[1].path))
+    }
+
+    @Test("a recent list is shared by duplicates, and read again for each large file", arguments: [
+        (CleanupCategory.duplicate, 1), (.largeFile, 3)
+    ])
+    func readings(category: CleanupCategory, expected: Int) async throws {
+        let activity = ScriptedOpenFiles([OpenFileSnapshot(paths: ["/idle"])])
+        let result = await TrashExecutor(activityChecker: activity, maxSnapshotAge: .seconds(3_600))
+            .execute(plan(try files(3), category), deletionMode: .permanentDelete)
+        #expect(result.trashed.count == 3)
+        #expect(await activity.readings == expected)
+    }
+
+    @Test("when a later reading fails, the rest of the run is kept")
+    func laterReadingFails() async throws {
+        let urls = try files(3)
+        let activity = ScriptedOpenFiles([OpenFileSnapshot(paths: ["/idle"]), nil, OpenFileSnapshot(paths: ["/idle"])])
+        let result = await TrashExecutor(activityChecker: activity, maxSnapshotAge: .zero)
+            .execute(plan(urls, .largeFile), deletionMode: .permanentDelete)
+        #expect(result.trashed.map(\.sourceURL) == [urls[0]])
+        #expect(result.failed.map(\.url) == [urls[1], urls[2]])
+    }
+
+    @Test("Deep Cleaning notices a file opened later, and a later reading that fails")
+    func deepCleaningReadsAgain() async throws {
+        for opened in [true, false] {
+            let urls = try files(2)
+            let idle = OpenFileSnapshot(paths: ["/idle"])
+            // The first reading decides if the run may start, the second covers the first item.
+            let activity = ScriptedOpenFiles([idle, idle, opened ? OpenFileSnapshot(paths: [urls[1].path]) : nil])
+            let result = await DeepCleaningExecutor(
+                pickedItems: urls, openFileSnapshotProvider: { await activity.openFileSnapshot() },
+                isXcodeRunning: { false }, maxSnapshotAge: .zero
+            ).execute(entries: entries(urls), deletionMode: .permanentDelete, allowPermanentDeletion: true)
+            #expect(result.removed.map(\.path) == [urls[0].path])
+            #expect(result.skipped.map(\.path) == [urls[1].path])
+            #expect(FileManager.default.fileExists(atPath: urls[1].path))
+        }
+    }
+
+    @Test("an item that comes back is not counted as removed")
+    func reappearedIsNotRemoved() async throws {
+        let url = try files(1)[0]
+        let recreating = FileRemover(trash: { url in
+            try FileManager.default.removeItem(at: url)
+            try Data("new".utf8).write(to: url)
+            return URL(fileURLWithPath: "/fake-trash/item")
+        })
+        let general = await TrashExecutor(remover: recreating, activityChecker: IdleActivity()).execute(plan([url], .cache))
+        #expect(general.trashed.isEmpty)
+        #expect(general.failed.first?.error.localizedDescription.contains("created it again") == true)
+
+        let deep = await DeepCleaningExecutor(
+            pickedItems: [url], openFileSnapshotProvider: { OpenFileSnapshot(paths: ["/idle"]) },
+            isXcodeRunning: { false }, remover: recreating
+        ).execute(entries: entries([url]))
+        #expect(deep.reclaimedBytes == 0)
+        #expect(deep.failed.first?.message.contains("created it again") == true)
+    }
+
     @Test("a locked item is told to unlock, because the Trash refuses it too")
     func lockedItemAdvice() throws {
         let (folder, file) = try makeFolder(lockedFile: true)

@@ -29,12 +29,15 @@ public final class TrashExecutor: Sendable {
     private let remover: FileRemover
     private let activityChecker: any DeveloperToolActivityChecking
     private let home: URL
+    private let maxSnapshotAge: Duration?
 
     public init(
         remover: FileRemover = FileRemover(),
         activityChecker: any DeveloperToolActivityChecking = DeveloperToolActivityChecker(),
-        home: URL = FileManager.default.homeDirectoryForCurrentUser
+        home: URL = FileManager.default.homeDirectoryForCurrentUser,
+        maxSnapshotAge: Duration? = nil
     ) {
+        self.maxSnapshotAge = maxSnapshotAge
         self.remover = remover
         self.activityChecker = activityChecker
         self.home = home
@@ -45,8 +48,7 @@ public final class TrashExecutor: Sendable {
     /// the app is still there. Without an open-file snapshot none of the
     /// checked items is removed.
     public func execute(_ plan: TrashPlan, deletionMode: DeletionMode = .moveToTrash) async -> TrashExecutionResult {
-        let needsSnapshot = plan.items.contains { $0.category != .unusedApp || Self.isApp($0.sourceURL) }
-        let snapshot = needsSnapshot ? await activityChecker.openFileSnapshot() : nil
+        var openFiles = RecentOpenFiles(maxAge: maxSnapshotAge) { [activityChecker] in await activityChecker.openFileSnapshot() }
         var trashed: [TrashedItem] = []
         var failed: [(url: URL, error: Error)] = []
         var skipped: [URL] = []
@@ -57,15 +59,17 @@ public final class TrashExecutor: Sendable {
                 continue
             }
 
-            if let reason = await blockingReason(for: item, snapshot: snapshot) {
-                failed.append((item.sourceURL, CocoaError(.fileWriteNoPermission, userInfo: [
-                    NSLocalizedDescriptionKey: reason
-                ])))
+            if let reason = await blockingReason(for: item, openFiles: &openFiles) {
+                failed.append((item.sourceURL, Self.error(reason)))
                 continue
             }
 
             do {
                 let removal = try remover.remove(item.sourceURL, mode: deletionMode)
+                if let message = removal.reappearedMessage {
+                    failed.append((item.sourceURL, Self.error(message)))
+                    continue
+                }
                 trashed.append(TrashedItem(
                     sourceURL: item.sourceURL,
                     trashURL: removal.trashURL ?? item.sourceURL,
@@ -79,17 +83,19 @@ public final class TrashExecutor: Sendable {
         return TrashExecutionResult(trashed: trashed, failed: failed, skipped: skipped)
     }
 
-    private func blockingReason(for item: TrashPlanItem, snapshot: OpenFileSnapshot?) async -> String? {
+    private func blockingReason(for item: TrashPlanItem, openFiles: inout RecentOpenFiles) async -> String? {
         if item.category == .cache {
-            return await cacheBlockingReason(for: item.sourceURL, snapshot: snapshot)
+            return await cacheBlockingReason(for: item.sourceURL, openFiles: &openFiles)
         }
         if Self.isApp(item.sourceURL) {
-            guard let snapshot else {
+            guard let snapshot = await openFiles.snapshot() else {
                 return "LittleTidy could not check whether this app is open."
             }
             return snapshot.isAppRunning(item.sourceURL) ? "This app or its background helper is open. Quit it and try again." : nil
         }
         if item.category == .duplicate || item.category == .largeFile {
+            // Large files are few and worth the most: always read again.
+            let snapshot = await openFiles.snapshot(readAgain: item.category == .largeFile)
             return OpenFileBlock(for: item.sourceURL, in: snapshot)?.message("file")
         }
         if let app = item.owningAppURL, FileManager.default.fileExists(atPath: app.path) {
@@ -98,11 +104,15 @@ public final class TrashExecutor: Sendable {
         return nil
     }
 
+    private static func error(_ message: String) -> Error {
+        CocoaError(.fileWriteNoPermission, userInfo: [NSLocalizedDescriptionKey: message])
+    }
+
     private static func isApp(_ url: URL) -> Bool {
         url.pathExtension.lowercased() == "app"
     }
 
-    private func cacheBlockingReason(for url: URL, snapshot: OpenFileSnapshot?) async -> String? {
+    private func cacheBlockingReason(for url: URL, openFiles: inout RecentOpenFiles) async -> String? {
         let path = url.path
         if DeepCleaningPolicy.isHomebrewManagedPath(path, home: home) {
             return "Homebrew manages this cache. Clean it from Developer Storage, which uses brew cleanup."
@@ -113,6 +123,6 @@ public final class TrashExecutor: Sendable {
         if DeepCleaningPolicy.requiresXcodeQuit(path, home: home), await activityChecker.isXcodeRunning() {
             return "Quit Xcode before cleaning this item."
         }
-        return OpenFileBlock(for: url, in: snapshot)?.message("cache")
+        return OpenFileBlock(for: url, in: await openFiles.snapshot())?.message("cache")
     }
 }

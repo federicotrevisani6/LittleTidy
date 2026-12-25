@@ -11,6 +11,33 @@ struct TemporaryDirectory {
     }
 }
 
+extension FileRemover {
+    /// Moves items to a temporary folder, so tests leave the user's Trash alone.
+    static func fakeTrash() throws -> FileRemover {
+        let folder = try TemporaryDirectory().url.appendingPathComponent(".Trash", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return FileRemover(trash: { url in
+            let destination = folder.appendingPathComponent("\(UUID().uuidString)-\(url.lastPathComponent)")
+            try FileManager.default.moveItem(at: url, to: destination)
+            return destination
+        })
+    }
+}
+
+/// Gives the next open-file list at each reading, then repeats the last one.
+actor ScriptedOpenFiles: DeveloperToolActivityChecking {
+    private var snapshots: [OpenFileSnapshot?]
+    private(set) var readings = 0
+
+    init(_ snapshots: [OpenFileSnapshot?]) { self.snapshots = snapshots }
+
+    func isXcodeRunning() async -> Bool { false }
+    func openFileSnapshot() async -> OpenFileSnapshot? {
+        readings += 1
+        return snapshots.count > 1 ? snapshots.removeFirst() : snapshots[0]
+    }
+}
+
 func record(for url: URL) throws -> FileRecord {
     let values = try url.resourceValues(forKeys: [
         .fileSizeKey,

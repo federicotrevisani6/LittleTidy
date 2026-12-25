@@ -208,10 +208,11 @@ struct DeepCleaningTests {
             )
         ])
 
-        let executor = DeepCleaningExecutor(
+        let executor = try DeepCleaningExecutor(
             allowedRoots: [root.url],
             home: root.url,
-            openFileSnapshotProvider: { openSnapshot }
+            openFileSnapshotProvider: { openSnapshot },
+            remover: .fakeTrash()
         )
 
         let result = await executor.execute(entries: [
@@ -232,7 +233,6 @@ struct DeepCleaningTests {
         #expect(FileManager.default.fileExists(atPath: symlink.path))
         #expect(result.skipped.first { $0.name == "busy.db" }?.message.contains("node (PID 9001)") == true)
 
-        // Clean up the test file we moved into real Trash by restoring it back to the temp dir.
         let restore = TrashRestorer().restore(result.restorable)
         #expect(restore.restored.count == 1)
     }
