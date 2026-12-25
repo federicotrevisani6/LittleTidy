@@ -161,6 +161,7 @@ struct ScannerAndTrashPlanTests {
         #expect(result.skipped == [missing])
     }
 
+    /// The only test that uses the real Trash. It takes its file back out.
     @Test("trash executor reports source and trash URLs for moved files")
     func trashExecutorReportsSourceAndTrashURLs() async throws {
         let directory = try TemporaryDirectory()
@@ -176,8 +177,12 @@ struct ScannerAndTrashPlanTests {
         #expect(result.skipped.isEmpty)
         #expect(result.trashed.count == 1)
         #expect(result.trashed.first?.sourceURL == file)
-        #expect(result.trashed.first?.trashURL.path.contains(".Trash") == true)
+        let trashURL = try #require(result.trashed.first?.trashURL)
+        #expect(trashURL.path.contains(".Trash"))
         #expect(!FileManager.default.fileExists(atPath: file.path))
+
+        try FileManager.default.moveItem(at: trashURL, to: file)
+        #expect(!FileManager.default.fileExists(atPath: trashURL.path))
     }
 
     @Test("an open duplicate or large file is kept, and so is everything without a check", arguments: [CleanupCategory.duplicate, .largeFile])

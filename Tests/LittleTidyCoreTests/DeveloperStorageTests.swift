@@ -197,7 +197,7 @@ struct DeveloperStorageTests {
             decision: decision
         )
 
-        let result = await DeveloperStorageCleanupExecutor(activityChecker: FixedToolActivityChecker(isRunning: false)).execute(items: [item])
+        let result = try await DeveloperStorageCleanupExecutor(activityChecker: FixedToolActivityChecker(isRunning: false), remover: .fakeTrash()).execute(items: [item])
 
         #expect(result.items.first?.status == .removed)
         #expect(!FileManager.default.fileExists(atPath: derivedData.path))
@@ -212,7 +212,7 @@ struct DeveloperStorageTests {
         let decision = DeveloperStoragePolicy().decision(for: .archives)
         let item = makeItem(id: "archive", category: .archives, url: archive, decision: decision)
 
-        let result = await DeveloperStorageCleanupExecutor(activityChecker: FixedToolActivityChecker(isRunning: false)).execute(items: [item])
+        let result = try await DeveloperStorageCleanupExecutor(activityChecker: FixedToolActivityChecker(isRunning: false), remover: .fakeTrash()).execute(items: [item])
 
         #expect(result.items.first?.status == .removed)
         #expect(!FileManager.default.fileExists(atPath: archive.path))
@@ -461,8 +461,9 @@ struct DeveloperStorageTests {
             makeItem(id: "second", category: .deviceSupport, url: second, decision: decision)
         ]
 
-        let result = await DeveloperStorageCleanupExecutor(
-            activityChecker: SequencedToolActivityChecker(states: [false, true])
+        let result = try await DeveloperStorageCleanupExecutor(
+            activityChecker: SequencedToolActivityChecker(states: [false, true]),
+            remover: .fakeTrash()
         ).execute(items: items)
 
         #expect(result.items.map(\.status) == [.removed, .skipped])

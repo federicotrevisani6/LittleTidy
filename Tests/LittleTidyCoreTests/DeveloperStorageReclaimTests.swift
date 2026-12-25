@@ -171,7 +171,7 @@ struct DeveloperStorageReclaimTests {
         let checker = StubActivityChecker(isRunning: true, snapshot: OpenFileSnapshot(paths: [openFile]))
         let decision = DeveloperStoragePolicy().decision(for: .derivedData)
 
-        let result = await DeveloperStorageCleanupExecutor(activityChecker: checker, freeSpace: { nil }).execute(items: [
+        let result = try await DeveloperStorageCleanupExecutor(activityChecker: checker, freeSpace: { nil }, remover: .fakeTrash()).execute(items: [
             trashItem(category: .derivedData, url: closed, decision: decision),
             trashItem(category: .derivedData, url: open, decision: decision)
         ])
@@ -522,9 +522,10 @@ struct DeveloperStorageReclaimTests {
         #expect(FileManager.default.fileExists(atPath: folder.path))
 
         // Closed, nothing open, Xcode running: removed.
-        let removed = await DeveloperStorageCleanupExecutor(
+        let removed = try await DeveloperStorageCleanupExecutor(
             activityChecker: StubActivityChecker(isRunning: true, snapshot: quiet), freeSpace: { nil },
-            sessionRegistry: ClaudeSessionRegistry(homeDirectory: home, isProcessAlive: { _ in false })
+            sessionRegistry: ClaudeSessionRegistry(homeDirectory: home, isProcessAlive: { _ in false }),
+            remover: .fakeTrash()
         ).execute(items: [item])
         #expect(removed.items.first?.status == .removed)
         #expect(!FileManager.default.fileExists(atPath: folder.path))
@@ -726,9 +727,10 @@ struct DeveloperStorageReclaimTests {
         try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
         let readings = FreeSpaceReadings([1_000, 1_600])
 
-        let result = await DeveloperStorageCleanupExecutor(
+        let result = try await DeveloperStorageCleanupExecutor(
             activityChecker: StubActivityChecker(isRunning: false),
-            freeSpace: { readings.next() }
+            freeSpace: { readings.next() },
+            remover: .fakeTrash()
         ).execute(items: [trashItem(category: .derivedData, url: project, decision: DeveloperStoragePolicy().decision(for: .derivedData))])
 
         #expect(result.measuredFreedBytes == 600)
