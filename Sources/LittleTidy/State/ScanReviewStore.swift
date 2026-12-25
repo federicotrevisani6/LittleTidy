@@ -540,7 +540,7 @@ final class ScanReviewStore {
             let newReportItems = self.cleanupReportItems(from: result, plan: plan)
             self.cleanupReportItems.append(contentsOf: newReportItems)
             self.recordCleanupHistory(from: newReportItems)
-            self.cleanupResultMessage = "Moved \(result.trashed.count) leftover files for \(event.displayName) to Trash."
+            self.cleanupResultMessage = "Moved \(counted(result.trashed.count, "leftover file")) for \(event.displayName) to Trash."
             self.statusMessage = "Leftover cleanup complete"
         }
     }
@@ -827,7 +827,7 @@ final class ScanReviewStore {
         cleanupReportItems = []
         manualReviewConfirmed = false
         let preview = bulkSelectionPreview(for: mode)
-        bulkSelectionUndoMessage = "\(preview.itemCount) items selected"
+        bulkSelectionUndoMessage = "\(counted(preview.itemCount, "item")) selected"
     }
 
     func selectHighConfidence(in visibleItems: [ReviewItem]) {
@@ -856,7 +856,7 @@ final class ScanReviewStore {
             case .skipped:
                 return item.status == .skipped
             case .failed:
-                return item.status == .failed
+                return item.status.isStillThere
             }
         }
     }
@@ -973,6 +973,7 @@ final class ScanReviewStore {
     }
 
     func retryFailedCleanup() {
+        // An item that came back is left out: it would only come back again.
         let failedItems = cleanupReportItems.filter { $0.status == .failed }
         guard !failedItems.isEmpty else {
             return
@@ -1023,7 +1024,7 @@ final class ScanReviewStore {
             self.items = self.items.compactMap { self.itemAfterCleanup($0, trashedSourcePaths: trashedSourcePaths) }
             let inTrash = result.trashed.filter { !$0.isPermanentlyDeleted }
             if !mode.isPermanent {
-                self.lastCleanupTrashPaths = Set(inTrash.map { $0.trashURL.standardizedFileURL.path })
+                self.lastCleanupTrashPaths = Set(newReportItems.compactMap { $0.destinationURL?.standardizedFileURL.path })
             }
             self.isCleaning = false
             let deletedCount = result.trashed.count - inTrash.count
@@ -1033,7 +1034,7 @@ final class ScanReviewStore {
             if parts.isEmpty { parts.append("Nothing removed") }
             parts.append("\(result.skipped.count) skipped")
             let summary = parts.joined(separator: ", ") + "."
-            self.cleanupErrorMessage = result.failed.isEmpty ? nil : "\(result.failed.count) items could not be removed. The report says why."
+            self.cleanupErrorMessage = Self.notRemovedMessage(for: newReportItems)
             // With failures and nothing removed, the error alone says it.
             let onlyFailures = result.trashed.isEmpty && !result.failed.isEmpty
             self.cleanupResultMessage = onlyFailures ? nil : preservingReport ? "Retry complete: \(summary)" : summary
@@ -1042,6 +1043,15 @@ final class ScanReviewStore {
             self.recordCleanupHistory(from: newReportItems)
             self.selectedSection = .cleanupPlan
         }
+    }
+
+    private static func notRemovedMessage(for report: [CleanupReportItem]) -> String? {
+        let cameBack = report.count { $0.status == .cameBack }
+        let failed = report.count { $0.status == .failed }
+        var sentences: [String] = []
+        if failed > 0 { sentences.append("\(counted(failed, "item")) could not be removed.") }
+        if cameBack > 0 { sentences.append("\(counted(cameBack, "item")) came back right after removal.") }
+        return sentences.isEmpty ? nil : sentences.joined(separator: " ") + " The report has the details."
     }
 
     func clearCleanupHistory() {
@@ -1069,7 +1079,7 @@ final class ScanReviewStore {
             bytesFreed: moved.reduce(Int64(0)) { $0 + $1.bytes },
             movedCount: moved.count,
             skippedCount: reportItems.count { $0.status == .skipped },
-            failedCount: reportItems.count { $0.status == .failed },
+            failedCount: reportItems.count { $0.status.isStillThere },
             bytesByCategory: bytesByCategory
         )
         cleanupHistory = cleanupHistoryStore.record(entry)
@@ -1161,7 +1171,7 @@ final class ScanReviewStore {
         cleanupResultMessage = nil
         cleanupReportItems = []
         manualReviewConfirmed = false
-        bulkSelectionUndoMessage = isDeselecting ? "\(changedCount) visible items deselected" : "\(messagePrefix) items selected: \(changedCount)"
+        bulkSelectionUndoMessage = isDeselecting ? "\(counted(changedCount, "visible item")) deselected" : "\(messagePrefix) items selected: \(changedCount)"
     }
 
     private func matchesReviewScope(_ item: ReviewItem) -> Bool {
@@ -1206,7 +1216,7 @@ final class ScanReviewStore {
     }
 
     private var failedCleanupSourcePaths: Set<String> {
-        Set(cleanupReportItems.filter { $0.status == .failed }.map { $0.sourceURL.standardizedFileURL.path })
+        Set(cleanupReportItems.filter { $0.status.isStillThere }.map { $0.sourceURL.standardizedFileURL.path })
     }
 
     private func allCandidateURLs(for item: ReviewItem) -> [URL] {
@@ -1371,7 +1381,7 @@ final class ScanReviewStore {
         let merged = scanRoots + panel.urls
         scanRoots = Array(Dictionary(grouping: merged, by: { $0.standardizedFileURL.path }).compactMap { $0.value.first })
         folderBookmarkStore.saveScanRoots(scanRoots)
-        statusMessage = "\(scanRoots.count) folders selected"
+        statusMessage = "\(counted(scanRoots.count, "folder")) selected"
     }
 
     func chooseAppFolders() {
@@ -1901,10 +1911,11 @@ final class ScanReviewStore {
 
         let failedItems = result.failed.map { failed in
             let planItem = planItemsByPath[failed.url.standardizedFileURL.path]
+            let comeback = failed.error as? FileRemover.Comeback
             return CleanupReportItem(
                 sourceURL: failed.url,
-                destinationURL: nil,
-                status: .failed,
+                destinationURL: comeback?.trashURL,
+                status: comeback == nil ? .failed : .cameBack,
                 message: failed.error.localizedDescription,
                 reason: planItem?.reason ?? "Cleanup plan item",
                 category: planItem?.category,

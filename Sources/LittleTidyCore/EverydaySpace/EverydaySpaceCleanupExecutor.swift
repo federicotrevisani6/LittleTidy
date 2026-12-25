@@ -61,9 +61,9 @@ public actor EverydaySpaceCleanupExecutor {
 
         do {
             let removal = try remover.remove(item.url, mode: .moveToTrash)
-            guard !removal.reappeared else {
-                return .init(itemID: item.id, name: item.name, bytes: item.bytes, status: .failed,
-                             message: "It is still present after the move. Another process may have recreated it.")
+            if let comeback = removal.comeback {
+                return .init(itemID: item.id, name: item.name, bytes: item.bytes, status: .failed, message: comeback.message,
+                             movedToTrash: true, originalPath: item.url.path, trashPath: comeback.trashURL?.path)
             }
             return .init(
                 itemID: item.id, name: item.name, bytes: item.bytes, status: .removed,

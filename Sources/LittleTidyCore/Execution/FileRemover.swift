@@ -17,12 +17,26 @@ public struct FileRemover: Sendable {
         public let reappeared: Bool
 
         /// Set when the space was not freed for good.
-        var reappearedMessage: String? {
-            guard reappeared else { return nil }
-            return isPermanent
+        var comeback: Comeback? {
+            reappeared ? Comeback(trashURL: trashURL, isPermanent: isPermanent) : nil
+        }
+    }
+
+    /// The item was removed, but an app created it again right away. Trying
+    /// again would only add another copy to the Trash.
+    public struct Comeback: LocalizedError, Equatable {
+        /// Where the removed copy is. Nil after a permanent delete, or when
+        /// macOS did not say.
+        public let trashURL: URL?
+        public let isPermanent: Bool
+
+        var message: String {
+            isPermanent
                 ? "Deleted, but an app created it again right away."
                 : "Moved to Trash, but an app created it again right away."
         }
+
+        public var errorDescription: String? { message }
     }
 
     public enum Refusal: LocalizedError, Equatable {
@@ -96,10 +110,10 @@ struct RecentOpenFiles {
     private let read: @Sendable () async -> OpenFileSnapshot?
     private var last: (snapshot: OpenFileSnapshot?, startedAt: ContinuousClock.Instant)?
 
-    /// Two seconds by default: one reading takes about half a second, too slow
-    /// to repeat for every item.
-    init(maxAge: Duration?, read: @escaping @Sendable () async -> OpenFileSnapshot?) {
-        self.maxAge = maxAge ?? .seconds(2)
+    /// A quarter of a second by default. One reading takes over a tenth, so
+    /// reading for every item would add minutes to a run of a thousand files.
+    init(maxAge: Duration? = nil, read: @escaping @Sendable () async -> OpenFileSnapshot?) {
+        self.maxAge = maxAge ?? .milliseconds(250)
         self.read = read
     }
 

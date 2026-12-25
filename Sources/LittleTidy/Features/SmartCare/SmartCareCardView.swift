@@ -128,7 +128,7 @@ private struct SmartCareCardReadyValue: View {
             return (recommendedBytes, "safe to clean" + more)
         }
         if reviewBytes > 0 {
-            return (reviewBytes, itemCount > 1 ? "to review · \(itemCount) items" : "to review")
+            return (reviewBytes, itemCount > 1 ? "to review · \(counted(itemCount, "item"))" : "to review")
         }
         if protectedBytes > 0 {
             return (protectedBytes, "protected, not removed")
@@ -154,12 +154,12 @@ private struct SmartCareCardReadyValue: View {
         } else if cardID == .trash {
             VStack(alignment: .leading, spacing: 4) {
                 SmartCareNumber(bytes: totalBytes, size: 26)
-                Text("\(itemCount) items · not in either total")
+                Text("\(counted(itemCount, "item")) · not in either total")
                     .font(.callout)
                     .foregroundStyle(Color.cleanerSecondaryText)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(title), \(ByteCountFormatter.cleanerString(from: totalBytes)), \(itemCount) items")
+            .accessibilityLabel("\(title), \(ByteCountFormatter.cleanerString(from: totalBytes)), \(counted(itemCount, "item"))")
         } else if let value = actionable {
             VStack(alignment: .leading, spacing: 4) {
                 SmartCareNumber(bytes: value.bytes, size: 26)
@@ -192,7 +192,7 @@ private struct SmartCareCardNotices: View {
                 if leftOutCount > 0 {
                     SmartCareCardNotice(
                         symbol: "hand.raised",
-                        text: leftOutCount == 1 ? "1 item left out" : "\(leftOutCount) items left out",
+                        text: "\(counted(leftOutCount, "item")) left out",
                         tint: Color.cleanerWarningText,
                         fill: Color.cleanerWarning
                     )

@@ -65,7 +65,7 @@ Not yet described below: `Sources/LittleTidyCore/SystemCare/` (`BoundedCommandRu
 
 #### Execution (`Sources/LittleTidyCore/Execution/`)
 - [`TrashPlanBuilder.swift`](../Sources/LittleTidyCore/Execution/TrashPlanBuilder.swift): Validates that candidates are inside approved roots, are not system apps, are not symlinks, and will not wipe out an entire duplicate group.
-- [`FileRemover.swift`](../Sources/LittleTidyCore/Execution/FileRemover.swift): The one step that moves reviewed files to the Trash or deletes them, `OpenFileBlock`, the shared open-file check, and `RecentOpenFiles`, which reads the open files again during a long run.
+- [`FileRemover.swift`](../Sources/LittleTidyCore/Execution/FileRemover.swift): The one step that moves reviewed files to the Trash or deletes them, `OpenFileBlock`, the shared open-file check, and `RecentOpenFiles`, which reads the open files again during a long run. `Comeback` is the error for an item that an app created again right after removal; it keeps the Trash path of the old copy.
 - [`TrashExecutor.swift`](../Sources/LittleTidyCore/Execution/TrashExecutor.swift): Executes a trash plan through `FileRemover`. Caches need a fresh open-file snapshot with nothing open inside, and Xcode closed when Xcode owns them. Returns `trashed`, `failed`, and `skipped` lists.
 - [`DeveloperStorageCleanupExecutor.swift`](../Sources/LittleTidyCore/Execution/DeveloperStorageCleanupExecutor.swift): Actor executing developer storage deletions:
   - Applies each item's `xcodeActivityRule` before acting on it: `requiresXcodeQuit` items are skipped while Xcode runs; `openFileCheck` items need a fresh open-file snapshot with nothing open inside them (the Xcode lock guard).
@@ -146,6 +146,7 @@ Not yet described below: `Sources/LittleTidyCore/SystemCare/` (`BoundedCommandRu
 - [`CleanerPalette.swift`](../Sources/LittleTidy/UIComponents/CleanerPalette.swift): Semantic color extensions (`cleanerSuccess`, `cleanerWarning`, `cleanerInfo`, `cleanerDanger`) tied to AppKit dynamic colors.
 - [`CleanerSurface.swift`](../Sources/LittleTidy/UIComponents/CleanerSurface.swift): Tahoe/macOS styled surfaces (`cleanerSurface`, `cleanerSubtleSurface`, `cleanerInteractiveSurface`).
 - [`ByteCountFormatter+Cleaner.swift`](../Sources/LittleTidy/UIComponents/ByteCountFormatter+Cleaner.swift): Standardized byte formatting helper.
+- [`Counted.swift`](../Sources/LittleTidy/UIComponents/Counted.swift): `counted(3, "item")`, the one place that picks singular or plural.
 - [`QuickLookPreviewController.swift`](../Sources/LittleTidy/UIComponents/QuickLookPreviewController.swift): QuickLook preview integration.
 - [`FullDiskAccess+AppKit.swift`](../Sources/LittleTidy/UIComponents/FullDiskAccess+AppKit.swift): AppKit helper to open macOS System Settings directly to Full Disk Access.
 

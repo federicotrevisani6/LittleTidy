@@ -326,7 +326,7 @@ struct StorageMapView: View {
                     .cleanerSurface()
                 } else {
                     HStack {
-                        Text("\(displayedFolders.count) items")
+                        Text("\(counted(displayedFolders.count, "item"))")
                             .font(.subheadline.weight(.medium))
                         if controller.isMeasuringLive {
                             ProgressView()
@@ -669,7 +669,7 @@ private struct StorageFolderRow: View {
 
             HStack(spacing: 12) {
                 if fileCount > 0 {
-                    Text("\(fileCount) files")
+                    Text("\(counted(fileCount, "file"))")
                 }
                 Text(share.formatted(.percent.precision(.fractionLength(0...1))))
                 Text(ByteCountFormatter.cleanerString(from: bytes))

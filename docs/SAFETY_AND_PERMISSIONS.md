@@ -71,7 +71,7 @@ if selectedIDs == groupIDs {
 At least one file in every duplicate group must remain untouched.
 
 ### 2.5 Files in Use
-`TrashExecutor` keeps a cache, duplicate, large file or app that is in use. It reads the open files again when the last reading is over two seconds old, and before every large file. After a failed reading, every item left is kept. `DeepCleaningExecutor` follows the same two-second rule. In both, an item that is back at its place right after removal is reported as not removed. The snapshot sees open files only: an app that read a file and closed it does not count.
+`TrashExecutor` keeps a cache, duplicate, large file or app that is in use. It reads the open files again when the last reading is over a quarter of a second old, and before every large file. After a failed reading, every item left is kept. `DeepCleaningExecutor` reads them again before every item. An item that is back at its place right after removal is reported as come back, not as removed: the report says where its old copy is in the Trash, and Retry leaves it alone. The snapshot sees open files only: an app that read a file and closed it does not count.
 
 ---
 

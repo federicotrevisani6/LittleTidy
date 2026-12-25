@@ -134,7 +134,7 @@ struct FileRemoverTests {
             let activity = ScriptedOpenFiles([idle, idle, opened ? OpenFileSnapshot(paths: [urls[1].path]) : nil])
             let result = await DeepCleaningExecutor(
                 pickedItems: urls, openFileSnapshotProvider: { await activity.openFileSnapshot() },
-                isXcodeRunning: { false }, maxSnapshotAge: .zero
+                isXcodeRunning: { false }
             ).execute(entries: entries(urls), deletionMode: .permanentDelete, allowPermanentDeletion: true)
             #expect(result.removed.map(\.path) == [urls[0].path])
             #expect(result.skipped.map(\.path) == [urls[1].path])
@@ -145,21 +145,46 @@ struct FileRemoverTests {
     @Test("an item that comes back is not counted as removed")
     func reappearedIsNotRemoved() async throws {
         let url = try files(1)[0]
-        let recreating = FileRemover(trash: { url in
+        let recreate: FileRemover.Trasher = { url in
             try FileManager.default.removeItem(at: url)
             try Data("new".utf8).write(to: url)
             return URL(fileURLWithPath: "/fake-trash/item")
-        })
+        }
+        let recreating = FileRemover(trash: recreate)
         let general = await TrashExecutor(remover: recreating, activityChecker: IdleActivity()).execute(plan([url], .cache))
         #expect(general.trashed.isEmpty)
-        #expect(general.failed.first?.error.localizedDescription.contains("created it again") == true)
+        let message = "Moved to Trash, but an app created it again right away."
+        let trashURL = URL(fileURLWithPath: "/fake-trash/item")
+        #expect(general.failed.first?.error as? FileRemover.Comeback == .init(trashURL: trashURL, isPermanent: false))
+        #expect(general.failed.first?.error.localizedDescription == message)
 
         let deep = await DeepCleaningExecutor(
             pickedItems: [url], openFileSnapshotProvider: { OpenFileSnapshot(paths: ["/idle"]) },
             isXcodeRunning: { false }, remover: recreating
         ).execute(entries: entries([url]))
         #expect(deep.reclaimedBytes == 0)
-        #expect(deep.failed.first?.reportLine == "file-0: Moved to Trash, but an app created it again right away.")
+        #expect(deep.failed.first?.reportLine == "file-0: \(message)")
+
+        // The two Smart Care executors also say where the old copy is.
+        let root = url.deletingLastPathComponent()
+        let decision = DeveloperStoragePolicy().decision(for: .derivedData)
+        let developer = await DeveloperStorageCleanupExecutor(activityChecker: IdleActivity(), remover: recreating).execute(items: [
+            DeveloperStorageItem(
+                id: "item", category: .derivedData, name: "file-0", detail: "", url: url, bytes: 1, activity: decision.activity,
+                recoverability: decision.recoverability, cleanupMechanism: decision.mechanism, consequence: decision.consequence,
+                recommendation: decision.recommendation, recommendationReason: decision.reason
+            )
+        ])
+        let everyday = await EverydaySpaceCleanupExecutor(allowedRoots: [root], activity: IdleActivity(), trash: recreate).execute(items: [
+            EverydaySpaceItem(kind: .installers, name: "file-0", detail: "", url: url, bytes: 1, tier: .review, reason: "", consequence: "")
+        ])
+        for result in [developer, everyday] {
+            #expect(result.items.map(\.status) == [.failed])
+            #expect(result.items.first?.message == message)
+            #expect(result.trashPaths == [trashURL.path])
+            #expect(result.removedBytes == 0)
+            #expect(result.bytesInTrash == 0)
+        }
     }
 
     @Test("a locked item is told to unlock, because the Trash refuses it too")
@@ -187,7 +212,8 @@ struct FileRemoverTests {
     }
 }
 
-private struct IdleActivity: DeveloperToolActivityChecking {
+private struct IdleActivity: DeveloperToolActivityChecking, EverydayActivityChecking {
+    func isMailRunning() async -> Bool { false }
     func isXcodeRunning() async -> Bool { false }
     func openFileSnapshot() async -> OpenFileSnapshot? { OpenFileSnapshot(paths: ["/idle"]) }
 }

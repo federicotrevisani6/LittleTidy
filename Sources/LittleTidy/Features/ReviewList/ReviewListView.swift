@@ -519,7 +519,7 @@ private struct ReviewBatchSummary: View {
     let store: ScanReviewStore
 
     var body: some View {
-        Text("\(items.count) items · \(store.selectedCount(in: items)) selected (\(ByteCountFormatter.cleanerString(from: store.selectedBytes(in: items))))")
+        Text("\(counted(items.count, "item")) · \(store.selectedCount(in: items)) selected (\(ByteCountFormatter.cleanerString(from: store.selectedBytes(in: items))))")
             .font(.caption)
             .foregroundStyle(.secondary)
     }
@@ -913,7 +913,7 @@ private struct RelatedDataView: View {
                     .toggleStyle(.switch)
                     .controlSize(.small)
                 Spacer()
-                Text("\(relatedData.count) items · \(ByteCountFormatter.cleanerString(from: totalBytes))")
+                Text("\(counted(relatedData.count, "item")) · \(ByteCountFormatter.cleanerString(from: totalBytes))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

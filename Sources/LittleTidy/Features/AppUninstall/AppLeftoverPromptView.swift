@@ -43,7 +43,7 @@ struct AppLeftoverPromptView: View {
             .cleanerSurface()
 
             HStack {
-                Text("\(selectedLeftovers.count) of \(event.leftovers.count) items selected")
+                Text("\(selectedLeftovers.count) of \(counted(event.leftovers.count, "item")) selected")
                     .font(.subheadline.weight(.semibold))
                 Spacer()
                 Text("Reclaimable: \(ByteCountFormatter.cleanerString(from: selectedBytes))")

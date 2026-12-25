@@ -109,7 +109,7 @@ struct DeveloperStorageView: View {
             )
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("\(store.selectedDeveloperStorageItems.count) items · \(ByteCountFormatter.cleanerString(from: store.selectedDeveloperStorageBytes)).\(store.deletionMode == .permanentDelete ? " Files are deleted permanently and skip the Trash." : "") Rebuildable data may slow the next build. Simulator and XCTest devices are removed with simctl, and old Homebrew versions with brew cleanup.\(store.isXcodeRunning ? " Xcode is open, so anything it is using will be skipped." : "")")
+            Text("\(counted(store.selectedDeveloperStorageItems.count, "item")) · \(ByteCountFormatter.cleanerString(from: store.selectedDeveloperStorageBytes)).\(store.deletionMode == .permanentDelete ? " Files are deleted permanently and skip the Trash." : "") Rebuildable data may slow the next build. Simulator and XCTest devices are removed with simctl, and old Homebrew versions with brew cleanup.\(store.isXcodeRunning ? " Xcode is open, so anything it is using will be skipped." : "")")
         }
         .confirmationDialog(
             "Release space held by Time Machine local snapshots?",
@@ -560,7 +560,7 @@ private struct DeveloperStorageCleanupBar: View {
                 return "Quit Xcode to clean these items. They belong to Xcode and cannot be removed while it is open."
             }
             return itemsWaitingForXcode > 0
-                ? "Xcode is open: build data and devices it is using are skipped, and \(itemsWaitingForXcode) items wait until you quit it."
+                ? "Xcode is open: build data and devices it is using are skipped, and \(counted(itemsWaitingForXcode, "item waits", plural: "items wait")) until you quit it."
                 : "Xcode is open: build data and devices it is using are skipped."
         }
         if deletionMode == .permanentDelete {
@@ -710,7 +710,7 @@ private struct DeveloperStorageCleanupResultBanner: View {
                 }
             }
             if !unresolvedItems.isEmpty {
-                DisclosureGroup("Why \(unresolvedItems.count == 1 ? "1 item was" : "\(unresolvedItems.count) items were") not removed") {
+                DisclosureGroup("Why \(counted(unresolvedItems.count, "item was", plural: "items were")) not removed") {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(unresolvedItems, id: \.rowID) { item in
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
