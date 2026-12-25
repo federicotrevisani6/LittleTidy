@@ -1,5 +1,7 @@
 # System Care implementation verification — 1 October 2026
 
+> Historical record. Maintenance, Protection and the administrator service described here were removed after 0.11.0.
+
 ## Implemented
 
 System Diagnosis measures known user and system storage locations and exports

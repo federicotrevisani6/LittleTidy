@@ -12,14 +12,6 @@ struct LittleTidyApp: App {
         }
         .commands {
             CommandMenu("Tools") {
-                Button("Clean Keyboard & Screen…") {
-                    PhysicalCleaningController.shared.refreshPermissionStatus()
-                    PhysicalCleaningController.shared.clearStatusMessages()
-                    PhysicalCleaningController.shared.showSetupSheet = true
-                }
-                .keyboardShortcut("k", modifiers: [.command, .shift])
-                .disabled(PhysicalCleaningController.shared.isActive)
-
                 Button("Deep Cleaning Explorer…") {
                     NotificationCenter.default.post(name: .openDeepCleaningExplorer, object: nil)
                 }
@@ -48,14 +40,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         AppUninstallNotificationManager.shared.configureOnLaunch()
         updaterManager.start()
-        #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("--verify-admin") {
-            SystemCareVerification.run()
-        }
-        #endif
-    }
-
-    func applicationWillTerminate(_ notification: Notification) {
-        PhysicalCleaningController.shared.stop(reason: .applicationTerminating)
+        RetiredAdministratorService.removeAtLaunch()
     }
 }

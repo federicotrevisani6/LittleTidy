@@ -251,7 +251,9 @@ private struct SmartCareCardButtons: View {
                 case .scanning, .failed, .blocked, .empty:
                     EmptyView()
                 case .ready:
-                    Button("Review") { store.reviewSmartCare(card) }
+                    if card.cardID != .snapshots {
+                        Button("Review") { store.reviewSmartCare(card) }
+                    }
                     if card.canClean {
                         Button {
                             store.prepareSmartCareClean(card)

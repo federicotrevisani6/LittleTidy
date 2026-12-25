@@ -15,7 +15,7 @@ also finds duplicate files, large files, unused apps, and caches.
   remain separate.
 - **Scoped access** — cleanup scans use approved roots. System Diagnosis also
   measures named system locations without treating them as cleanup candidates;
-  protected locations may need Full Disk Access and the optional administrator service.
+  protected locations may need Full Disk Access, and some stay unknown.
 - **Transparent** — each candidate carries a reason, path, size, and confidence.
 - **Non-blocking** — scans run off the main thread and are cancellable at any point.
 
@@ -38,12 +38,6 @@ also finds duplicate files, large files, unused apps, and caches.
   and observed activity block removal. Git removal requires permanent-deletion
   opt-in and confirmation, rechecks state, never forces, and keeps the branch.
   Background agents can resume after a snapshot: stop the owner first.
-- **Maintenance** inventories startup plists and shows Spotlight and Time Machine
-  snapshot status. The optional signed administrator service exposes only fixed
-  DNS refresh and Spotlight rebuild actions, with confirmation before each action.
-- **Protection** checks Gatekeeper, FileVault, SIP, and the application firewall,
-  and assesses selected apps with Gatekeeper. This is not a malware scanner or
-  real-time protection engine.
 - **Agent build artifacts** identifies temporary Claude DerivedData using Xcode
   metadata, for explicit review. Scratchpads and Git worktrees are not blanket
   cleanup candidates.
@@ -223,23 +217,12 @@ Released under the [MIT License](LICENSE) — © 2026 Federico Trevisani. You ma
 use, modify, and distribute it freely, including in closed-source software,
 provided the copyright notice and license text are retained.
 
-## Administrator service and development bundles
+## Development bundles
 
 Use `./script/build_and_run.sh --verify` to build and launch the complete debug
-bundle in `dist`. It embeds resources, Sparkle, and the administrator helper and
-signs nested code with the configured Developer ID. `script/package_release.sh`
-also embeds the universal helper. Direct Xcode Run does not currently embed the
-helper; normal app features still work, but Administrator Access is unavailable.
+bundle in `dist`. It embeds resources and Sparkle and signs nested code with the
+configured Developer ID.
 
-Enable Administrator Access inside the app and approve it in macOS Login Items
-& Extensions. Full Disk Access is a separate permission. The service authenticates
-the app and helper by exact bundle identity and signing team. It accepts no
-arbitrary command or cleanup path, and does not delete protected system storage.
-The privileged registration, XPC, and maintenance flow needs verification after
-user approval; building the helper does not exercise that flow.
-
-For a read-only check of the real signed administrator connection in a debug
-build, run `./script/build_and_run.sh --verify-admin` after approving the service.
-The app writes `~/Library/Application Support/LittleTidy/Diagnostics/admin-verification.json`
-with its service status, connection result, and protected measurements. This
-entry point is excluded from release builds and never runs maintenance tasks.
+Versions up to 0.11.0 could install an administrator service. The app now removes
+it at launch. The bundle still holds the service's property list, because macOS
+needs it to find the registration; the program is no longer shipped.

@@ -14,8 +14,8 @@ struct DetailView: View {
             }
 
             switch store.selectedSection {
-            case .systemDiagnosis, .maintenance, .protection:
-                SystemCareView(section: store.selectedSection, store: systemCare)
+            case .systemDiagnosis:
+                SystemCareView(store: systemCare)
             case .smartCare:
                 SmartCareView(store: store, systemCare: systemCare)
             case .overview:

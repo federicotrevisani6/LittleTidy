@@ -7,12 +7,12 @@ public actor SystemCareAnalyzer {
         self.home = home; self.runner = runner
     }
     public static let systemLocations: [StorageLocation] = [
-        .init(name: "Archived temporary work", path: "/private/var/dirs_cleaner", explanation: "Archived temporary agent sessions and build output. Requires administrator access; contents need review."),
+        .init(name: "Archived temporary work", path: "/private/var/dirs_cleaner", explanation: "Archived temporary agent sessions and build output. macOS protects it; contents need review."),
         .init(name: "System assets & simulator images", path: "/System/Library/AssetsV2", explanation: "Downloaded Apple resources and simulator images. Manage runtimes in Developer Storage; other resources are system managed."),
         .init(name: "Shared developer tools", path: "/Library/Developer", explanation: "Command line tools, simulator caches, and developer support. Mounted runtimes are excluded."),
         .init(name: "System logs & databases", path: "/private/var/db", explanation: "Includes diagnostics and system databases. Reported for diagnosis; not a cleanup candidate."),
         .init(name: "Spotlight search index", path: "/System/Volumes/Data/.Spotlight-V100", explanation: "System managed search metadata. Reindex only to address search problems."),
-        .init(name: "Shared caches", path: "/Library/Caches", explanation: "Shared application caches. Administrator access may be required."),
+        .init(name: "Shared caches", path: "/Library/Caches", explanation: "Shared application caches. Some belong to other accounts and cannot be measured."),
         .init(name: "Temporary system files", path: "/private/var/folders", explanation: "Application temporary data. Some folders are protected or currently in use.")
     ]
     public var userLocations: [StorageLocation] {
@@ -61,30 +61,6 @@ public actor SystemCareAnalyzer {
     public func allStorage() async throws -> [StorageMeasurement] {
         try await storage(locations: userLocations + Self.systemLocations)
     }
-    public func protection() async throws -> [ProtectionCheck] {
-        let checks: [(String, String, String, [String], String, String)] = [
-            ("gatekeeper", "Gatekeeper", "/usr/sbin/spctl", ["--status"], "assessments enabled", "x-apple.systempreferences:com.apple.preference.security"),
-            ("filevault", "FileVault", "/usr/bin/fdesetup", ["status"], "FileVault is On", "x-apple.systempreferences:com.apple.preference.security?FileVault"),
-            ("sip", "System Integrity Protection", "/usr/bin/csrutil", ["status"], "status: enabled", "x-apple.systempreferences:com.apple.preference.security"),
-            ("firewall", "Application firewall", "/usr/libexec/ApplicationFirewall/socketfilterfw", ["--getglobalstate"], "State = 1", "x-apple.systempreferences:com.apple.Network-Settings.extension?Firewall")
-        ]
-        var results: [ProtectionCheck] = []
-        for (id, name, executable, arguments, enabled, settings) in checks {
-            try Task.checkCancellation()
-            do {
-                let result = try await runner.run(executable: URL(fileURLWithPath: executable), arguments: arguments)
-                let text = String(decoding: result.standardOutput, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-                let state: ProtectionState
-                if text.localizedCaseInsensitiveContains("custom configuration") { state = .attention }
-                else if text.localizedCaseInsensitiveContains(enabled) { state = .enabled }
-                else if text.localizedCaseInsensitiveContains("disabled") || text.contains("State = 0") || text.contains("FileVault is Off") { state = .attention }
-                else { state = .unknown }
-                results.append(.init(id: id, name: name, state: state, detail: text.isEmpty ? "Status unavailable." : text, settingsURL: settings))
-            } catch is CancellationError { throw CancellationError() }
-            catch { results.append(.init(id: id, name: name, state: .unknown, detail: error.localizedDescription, settingsURL: settings)) }
-        }
-        return results
-    }
     public func startupEntries() -> [StartupEntry] {
         let roots = [home.appendingPathComponent("Library/LaunchAgents"), URL(fileURLWithPath: "/Library/LaunchAgents"), URL(fileURLWithPath: "/Library/LaunchDaemons")]
         var entries: [StartupEntry] = []
@@ -105,71 +81,5 @@ public actor SystemCareAnalyzer {
             }
         }
         return entries.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-    }
-    public func assessApplication(at url: URL) async throws -> String {
-        guard url.pathExtension == "app", !url.path.hasPrefix("/System/") else {
-            throw CocoaError(.fileReadUnsupportedScheme)
-        }
-        let result = try await runner.run(executable: URL(fileURLWithPath: "/usr/sbin/spctl"), arguments: ["--assess", "--type", "execute", "--verbose=2", url.path])
-        return "Accepted by Gatekeeper. " + String(decoding: result.standardError, as: UTF8.self)
-    }
-    public func xprotectCheck(
-        bundleURL: URL = URL(fileURLWithPath: "/Library/Apple/System/Library/CoreServices/XProtect.bundle")
-    ) -> ProtectionCheck {
-        let infoURL = bundleURL.appendingPathComponent("Contents/Info.plist")
-        let settings = "x-apple.systempreferences:com.apple.Software-Update-Settings.extension"
-        guard let data = try? Data(contentsOf: infoURL),
-              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
-              let version = plist["CFBundleShortVersionString"] as? String, !version.isEmpty else {
-            return ProtectionCheck(
-                id: "xprotect",
-                name: "XProtect Malware Definitions",
-                state: .unknown,
-                detail: "Could not read Apple's XProtect bundle version.",
-                settingsURL: settings
-            )
-        }
-        let updated = (try? FileManager.default.attributesOfItem(atPath: infoURL.path)[.modificationDate] as? Date)
-            .map { " · updated \($0.formatted(date: .abbreviated, time: .omitted))" } ?? ""
-        return ProtectionCheck(
-            id: "xprotect",
-            name: "XProtect Malware Definitions",
-            state: .enabled,
-            detail: "Apple built-in signatures version \(version)\(updated).",
-            settingsURL: settings
-        )
-    }
-
-    public static func formatLocalSnapshotsSummary(_ rawOutput: String) -> String {
-        let snapshots = rawOutput
-            .split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { $0.hasPrefix("com.apple.TimeMachine.") }
-        guard !snapshots.isEmpty else {
-            return "No Time Machine local snapshots stored on this volume right now."
-        }
-        let latest = snapshots.last ?? ""
-        let countLabel = snapshots.count == 1 ? "1 local snapshot" : "\(snapshots.count) local snapshots"
-        return "\(countLabel) stored (latest: \(latest)). macOS reclaims them automatically when disk space is needed, or you can thin them after a Developer Storage cleanup."
-    }
-
-    public func localSnapshots() async throws -> String {
-        let result = try await runner.run(executable: URL(fileURLWithPath: "/usr/bin/tmutil"), arguments: ["listlocalsnapshots", "/"])
-        return Self.formatLocalSnapshotsSummary(String(decoding: result.standardOutput, as: UTF8.self))
-    }
-    public func spotlightStatus() async throws -> String {
-        let result = try await runner.run(executable: URL(fileURLWithPath: "/usr/bin/mdutil"), arguments: ["-s", "/"])
-        return String(decoding: result.standardOutput, as: UTF8.self)
-    }
-    public func maintenance(_ operation: MaintenanceOperation) async throws -> String {
-        switch operation {
-        case .flushDNS:
-            _ = try await runner.run(executable: URL(fileURLWithPath: "/usr/bin/dscacheutil"), arguments: ["-flushcache"])
-            _ = try await runner.run(executable: URL(fileURLWithPath: "/usr/bin/killall"), arguments: ["-HUP", "mDNSResponder"])
-            return "DNS cache refreshed."
-        case .rebuildSpotlight:
-            let result = try await runner.run(executable: URL(fileURLWithPath: "/usr/bin/mdutil"), arguments: ["-E", "/"])
-            return String(decoding: result.standardOutput, as: UTF8.self)
-        }
     }
 }

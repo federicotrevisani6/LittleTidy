@@ -40,7 +40,6 @@ struct SettingsView: View {
 
 private struct GeneralSettingsTab: View {
     @Bindable private var updaterManager = UpdaterManager.shared
-    @Bindable private var physicalCleaning = PhysicalCleaningController.shared
 
     var body: some View {
         Form {
@@ -60,38 +59,6 @@ private struct GeneralSettingsTab: View {
                 }
             } header: {
                 Label("Software Updates", systemImage: "arrow.triangle.2.circlepath")
-            }
-
-            Section {
-                Picker("Default input lock level", selection: $physicalCleaning.configuration.lockMode) {
-                    ForEach(PhysicalCleaningLockMode.allCases) { mode in
-                        Text(mode.shortTitle).tag(mode)
-                    }
-                }
-
-                Toggle("Black out all connected displays", isOn: $physicalCleaning.configuration.blackoutScreens)
-                Toggle("Also lock trackpad and mouse", isOn: $physicalCleaning.configuration.lockTrackpad)
-
-                Picker("Safety auto-unlock timer", selection: $physicalCleaning.configuration.timeoutSeconds) {
-                    ForEach(PhysicalCleaningConfiguration.supportedTimeoutSeconds, id: \.self) { seconds in
-                        Text("\(seconds / 60) minute\(seconds == 60 ? "" : "s")").tag(seconds)
-                    }
-                }
-
-                HStack {
-                    Text("Shortcut: ⌘⇧K (Tools → Clean Keyboard & Screen). Press Esc 5× anytime to unlock.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Open Cleaning Mode…") {
-                        physicalCleaning.refreshPermissionStatus()
-                        physicalCleaning.clearStatusMessages()
-                        physicalCleaning.showSetupSheet = true
-                    }
-                    .controlSize(.small)
-                }
-            } header: {
-                Label("Physical Cleaning Defaults", systemImage: "keyboard")
             }
 
             Section {
@@ -116,7 +83,6 @@ private struct GeneralSettingsTab: View {
 
 private struct PermissionsSettingsTab: View {
     @State private var fullDiskAccessSnapshot: FullDiskAccessSnapshot = .noneConfirmed()
-    private let physicalCleaning = PhysicalCleaningController.shared
 
     var body: some View {
         Form {
@@ -179,43 +145,6 @@ private struct PermissionsSettingsTab: View {
             }
 
             Section {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 10) {
-                        Image(systemName: physicalCleaning.hasSystemInputPermission ? "checkmark.seal.fill" : "keyboard")
-                            .font(.title3)
-                            .foregroundStyle(physicalCleaning.hasSystemInputPermission ? Color.cleanerSuccess : Color.secondary)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(physicalCleaning.hasSystemInputPermission
-                                 ? "System-Wide Input Control: Allowed"
-                                 : "System-Wide Input Control: Not Granted (Optional)")
-                                .font(.subheadline.weight(.medium))
-                            Text("Only needed if you choose System-Wide Lock in Physical Cleaning Mode to also block brightness, volume, and media keys. Standard Lock works with zero extra permissions.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        Spacer()
-
-                        if !physicalCleaning.hasSystemInputPermission {
-                            Button("Request…") {
-                                physicalCleaning.requestSystemInputPermission()
-                            }
-                            .controlSize(.small)
-                        }
-
-                        Button("Settings…") {
-                            physicalCleaning.openSystemInputPrivacySettings()
-                        }
-                        .controlSize(.small)
-                    }
-                }
-                .padding(.vertical, 4)
-            } header: {
-                Label("Physical Cleaning Input Control", systemImage: "accessibility")
-            }
-
-            Section {
                 HStack {
                     Text("macOS does not push permission updates while Settings is closed. Click Refresh if you just changed a toggle in System Settings.")
                         .font(.caption)
@@ -237,7 +166,6 @@ private struct PermissionsSettingsTab: View {
 
     private func refreshAll() {
         fullDiskAccessSnapshot = FullDiskAccess.probe()
-        physicalCleaning.refreshPermissionStatus()
     }
 
     private var fdaIcon: String {

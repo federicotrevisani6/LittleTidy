@@ -125,7 +125,7 @@ extension ScanReviewStore {
         case .caches: selectedSection = .caches
         case .trash: openTrash()
         case .unusedApps: selectedSection = .unusedApps
-        case .snapshots: selectedSection = .maintenance
+        case .snapshots: break // Information only: macOS releases this space itself.
         case .startupItems: showStartupItems = true
         case .mailAttachments: reviewEveryday(.mailDownloads)
         case .iosBackups: reviewEveryday(.iosBackups)

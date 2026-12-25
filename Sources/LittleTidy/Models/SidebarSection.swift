@@ -3,8 +3,6 @@ import Foundation
 enum SidebarSection: String, CaseIterable, Identifiable {
     case smartCare
     case systemDiagnosis
-    case maintenance
-    case protection
     case overview
     case storage
     case developerStorage
@@ -33,7 +31,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
 
         var sections: [SidebarSection] {
             switch self {
-            case .system: [.smartCare, .overview, .systemDiagnosis, .storage, .maintenance, .protection]
+            case .system: [.smartCare, .overview, .systemDiagnosis, .storage]
             case .cleanup: [.developerStorage, .caches, .duplicates, .largeFiles, .unusedApps]
             case .review: [.cleanupPlan]
             }
@@ -43,8 +41,6 @@ enum SidebarSection: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .systemDiagnosis: "System Diagnosis"
-        case .maintenance: "Maintenance"
-        case .protection: "Protection"
         case .smartCare: "Smart Care"
         case .overview: "Storage Overview"
         case .developerStorage: "Developer Storage"
@@ -60,8 +56,6 @@ enum SidebarSection: String, CaseIterable, Identifiable {
     var systemImage: String {
         switch self {
         case .systemDiagnosis: "internaldrive.fill"
-        case .maintenance: "wrench.and.screwdriver"
-        case .protection: "shield.lefthalf.filled"
         case .smartCare: "sparkles"
         case .overview: "gauge.with.needle"
         case .developerStorage: "hammer"
@@ -74,13 +68,11 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         }
     }
 
-    var isSystemCare: Bool { self == .systemDiagnosis || self == .maintenance || self == .protection }
-
     var supportsItemSearch: Bool {
         switch self {
         case .duplicates, .largeFiles, .unusedApps, .caches:
             true
-        case .smartCare, .overview, .storage, .developerStorage, .cleanupPlan, .systemDiagnosis, .maintenance, .protection:
+        case .smartCare, .overview, .storage, .developerStorage, .cleanupPlan, .systemDiagnosis:
             false
         }
     }
