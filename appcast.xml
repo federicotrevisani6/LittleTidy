@@ -6,6 +6,38 @@
         <description>Most recent changes for LittleTidy.</description>
         <language>en</language>
         <item>
+            <title>0.12.0</title>
+            <pubDate>Fri, 25 Dec 2026 23:18:26 +0000</pubDate>
+            <sparkle:version>17</sparkle:version>
+            <sparkle:shortVersionString>0.12.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[# LittleTidy focuses strictly on disk cleanup, with a cleaner layout and faster Smart Care
+
+Smart Care is now the only overview screen in LittleTidy. The older Storage Overview screen has been removed so you no longer see two dashboards with different totals, and features unrelated to finding or freeing disk space — Clean Keyboard & Screen, Protection, Maintenance, and the optional administrator service — are gone.
+
+Every remaining screen now uses a consistent layout with less visual clutter above your files. Developer Storage condenses its four tier totals into one horizontal strip, review lists replace stacked filter bars and the duplicate cache summary card with compact menus, and System Diagnosis groups measured locations into a single table. Contrast, number formatting, and window behavior down to the minimum size have been tightened across the app and Settings.
+
+If an earlier version registered LittleTidy's administrator service, this release unregisters it automatically at launch; the helper binary is no longer shipped. All file removals across Developer Storage, Everyday Space, Deep Cleaning, and the Cleanup Plan now go through one shared removal step, so open-file checks, locked-file refusals, and permanent-deletion rules behave consistently everywhere.
+
+Everything that inspects or cleans storage — Smart Care, System Diagnosis, Deep Cleaning Explorer, Agent Worktrees, Storage Map, Developer Storage, Duplicate Files, Large Files, Applications, Application Caches, and the Cleanup Plan — remains available on macOS 26 and later.
+
+## Other Changes
+
+- Addresses an issue where duplicates and large files could be removed while an app had them open, or without a fresh open-file check.
+- Addresses an issue where a long cleanup could rely on a stale open-file snapshot instead of checking open files again before later items, or before each item in Deep Cleaning.
+- Addresses an issue where a file recreated by an app right after removal could be reported as cleaned instead of flagged as having come back, with a link to its old copy in the Trash.
+- Addresses an issue where a locked or other-account item behaved differently across cleanup screens when permanent deletion was enabled, or suggested moving a locked item to the Trash instead of unlocking it first.
+- Addresses an issue where a permanently deleted item could be misreported as kept.
+- Addresses an issue where Smart Care could drop frames at launch and after scans while probing Full Disk Access on the main thread and recalculating overlapping paths repeatedly.
+- Addresses an issue where file sizes in the uninstalled-app leftover window wrapped vertically one character per line.
+- Addresses an issue where Cleanup Plan displayed raw internal category names in the report, showed a redundant Back button inside the sidebar layout, and repeated the breakdown inside the confirmation sheet.
+- Addresses an issue where Permission Guide showed both Not Now and Done buttons with the same action, and where Startup Items repeated missing-program notices multiple times per row.
+- Addresses an issue where review lists showed `(Zero bytes)` when nothing was selected, used singular/plural counts inconsistently, or displayed unformatted large file counts.
+- Addresses an issue where Time Machine snapshot notices repeated that macOS releases snapshot space automatically.
+]]></description>
+            <enclosure url="https://github.com/federicotrevisani6/LittleTidy/releases/download/v0.12.0/LittleTidy.zip" length="6326755" type="application/octet-stream" sparkle:edSignature="T/xzNo7fHxsoHdQOEJCGz8mYqRS439T/Kj6GO+4V5fO1Bn7eNKnj4VPuz8CDXoLmzjqQkX5QxWIF8v7usmPXDQ=="/>
+        </item>
+        <item>
             <title>0.11.0</title>
             <pubDate>Wed, 23 Dec 2026 21:01:45 +0000</pubDate>
             <sparkle:version>16</sparkle:version>
@@ -64,31 +96,6 @@ Standard Lock leaves hardware media, brightness, and Spotlight keys to macOS. Sy
 - Improves UI responsiveness across search filtering, review lists, Storage Map, and Developer Storage by moving state tracking to Swift Observation (`@Observable`) and stabilizing list identities.
 ]]></description>
             <enclosure url="https://github.com/federicotrevisani6/LittleTidy/releases/download/v0.10.0/LittleTidy.zip" length="8391477" type="application/octet-stream" sparkle:edSignature="fey6IKIWLKUabuatbI/Tpp83+PdQYKAY8nu9qsl8lB+WW1YtaHAxGZ5QW4RxhHm5Tq+QfWdZCIrRHEF95TVHAA=="/>
-        </item>
-        <item>
-            <title>0.9.0</title>
-            <pubDate>Thu, 12 Nov 2026 21:34:36 +0000</pubDate>
-            <sparkle:version>14</sparkle:version>
-            <sparkle:shortVersionString>0.9.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[# Smart Care replaces the Overview as the home screen, with one scan and one box per area
-
-Smart Care is now the first item in the sidebar and opens by default. One Scan reads your Mac and fills a box for each area, grouped as Cleanup (developer storage, AI tools, Mail attachments, iPhone and iPad backups, installers and archives, system and app caches, the Trash), Applications (unused apps, leftovers of removed apps) and Maintenance (Time Machine snapshots, login and background items). Each box shows one number, the amount you can act on. At the top there are two totals that are never added together: what you can clean safely, and what is left to review. "Clean X Safely…" cleans everything in the first total after a single confirmation.
-
-I built it because the old Overview told you where the space was, not what you could free. I kept the two totals apart on purpose: the safe number only counts what LittleTidy can rebuild or already knows is orphaned, so it is smaller than what some cleaners promise. System and app caches, installers, backups, Mail attachments and app leftovers are always "to review" and never preselected.
-
-The confirmation lists what will be removed for good (Simulator devices and Homebrew downloads, through their own tools), what moves to the Trash, and what is left out right now and why. Every item still passes the checks it always had when it runs: Xcode lock guard, open files, simctl state. After a cleanup you see three separate numbers: freed now, in the Trash (freed when you empty it) and held by a Time Machine snapshot, with a Restore button for anything that went to the Trash; it never overwrites. The Trash box can also empty the Trash. It is the one permanent action besides the opt-in setting, so it has its own confirmation that says it cannot be undone and lists first what your last cleanup moved there. Anything in use, locked or owned by another account is skipped, and only your own `~/.Trash` is touched.
-
-The Trash, the backups and Mail attachments need Full Disk Access. The first time, a short guide explains what each permission unlocks, and "Not Now" is remembered. Installers and archives only looks in Downloads if you approved that folder. The login items list covers launchd items only, not the ones apps register in System Settings, and you can switch off only your own, never Apple's; nothing is deleted. Leftovers are matched by exact bundle identifier, never listed if they changed in the last 90 days, and not listed at all when Spotlight cannot confirm which apps are installed.
-
-Nothing from before is gone. The previous Overview is still there as Storage Overview, and Duplicate Files, Large Files, Application Caches, Developer Storage and the Cleanup Plan work as in 0.8.3, including the permanent-delete setting.
-
-## Other Changes
-
-- Addresses an issue where LittleTidy could quit by itself about a minute after a System Care scan finished, when administrator access was enabled.
-- Adds a notarized disk image (DMG) to each release, next to the ZIP.
-]]></description>
-            <enclosure url="https://github.com/federicotrevisani6/LittleTidy/releases/download/v0.9.0/LittleTidy.zip" length="7214444" type="application/octet-stream" sparkle:edSignature="nfQql+fEvKp7vG4PcH/GytDWP5LXYUIAv0luZQTmgMnD7ZsENJwMpCKzqfNPY//SlFB9+RoJwNMRJEoocPl2DQ=="/>
         </item>
     </channel>
 </rss>
