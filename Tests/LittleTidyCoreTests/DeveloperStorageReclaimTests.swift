@@ -598,6 +598,28 @@ struct DeveloperStorageReclaimTests {
         #expect(FileManager.default.fileExists(atPath: cache.appendingPathComponent("blob").path))
     }
 
+    @Test("build data with a really locked file inside is kept whole")
+    func lockedBuildDataIsKept() async throws {
+        let project = try TemporaryDirectory().url.appendingPathComponent("Project-abc", isDirectory: true)
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        let locked = project.appendingPathComponent("locked.o")
+        let other = project.appendingPathComponent("other.o")
+        for file in [locked, other] { try Data("x".utf8).write(to: file) }
+        #expect(chflags(locked.path, UInt32(UF_IMMUTABLE)) == 0)
+        defer { chflags(locked.path, 0) }
+
+        let result = await DeveloperStorageCleanupExecutor(
+            activityChecker: StubActivityChecker(isRunning: false), freeSpace: { nil }
+        ).execute(
+            items: [trashItem(category: .derivedData, url: project, decision: DeveloperStoragePolicy().decision(for: .derivedData))],
+            deletionMode: .permanentDelete
+        )
+
+        #expect(result.items.first?.status == .skipped)
+        #expect(result.items.first?.message.contains("1 file is locked") == true)
+        #expect([locked, other].allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+    }
+
     // MARK: Symbolic links
 
     @Test("analyzer never lists a symbolic link, such as ~/.swiftpm/cache pointing at the SwiftPM cache")
