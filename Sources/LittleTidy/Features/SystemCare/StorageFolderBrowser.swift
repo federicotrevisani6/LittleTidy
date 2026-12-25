@@ -682,7 +682,7 @@ private struct DeepCleaningResultBanner: View {
             }
 
             ForEach(result.skipped + result.failed, id: \.rowID) { item in
-                Text("• \(item.name): \(item.message)")
+                Text("• \(item.reportLine)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

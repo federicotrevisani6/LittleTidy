@@ -159,7 +159,7 @@ struct FileRemoverTests {
             isXcodeRunning: { false }, remover: recreating
         ).execute(entries: entries([url]))
         #expect(deep.reclaimedBytes == 0)
-        #expect(deep.failed.first?.message.contains("created it again") == true)
+        #expect(deep.failed.first?.reportLine == "file-0: Moved to Trash, but an app created it again right away.")
     }
 
     @Test("a locked item is told to unlock, because the Trash refuses it too")
