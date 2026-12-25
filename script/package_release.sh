@@ -190,9 +190,27 @@ fi
 
 cp "$FINAL_DMG" "$LATEST_DMG"
 
-GENERATE_APPCAST_BIN="$(find "$ROOT_DIR/.build" -name "generate_appcast" -type f 2>/dev/null | head -1)"
+find_generate_appcast() {
+  local dir candidate
+  for dir in "$ROOT_DIR/.build" "$HOME/Library/Developer/Xcode/DerivedData"; do
+    [[ -d "$dir" ]] || continue
+    candidate="$(find "$dir" -name "generate_appcast" -type f -perm +111 2>/dev/null | head -1 || true)"
+    if [[ -n "$candidate" ]]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+GENERATE_APPCAST_BIN="$(find_generate_appcast || true)"
+if [[ -z "$GENERATE_APPCAST_BIN" ]]; then
+  echo "Resolving Swift packages to locate Sparkle generate_appcast..."
+  swift package resolve
+  GENERATE_APPCAST_BIN="$(find_generate_appcast || true)"
+fi
 if [[ -z "$GENERATE_APPCAST_BIN" || ! -x "$GENERATE_APPCAST_BIN" ]]; then
-  echo "Missing Sparkle generate_appcast tool. Run swift build first." >&2
+  echo "Missing Sparkle generate_appcast tool." >&2
   exit 1
 fi
 
