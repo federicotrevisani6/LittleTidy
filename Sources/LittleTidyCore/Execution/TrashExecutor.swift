@@ -66,6 +66,10 @@ public final class TrashExecutor: Sendable {
 
             do {
                 let removal = try remover.remove(item.sourceURL, mode: deletionMode)
+                if let message = removal.reappearedMessage {
+                    failed.append((item.sourceURL, Self.error(message)))
+                    continue
+                }
                 trashed.append(TrashedItem(
                     sourceURL: item.sourceURL,
                     trashURL: removal.trashURL ?? item.sourceURL,

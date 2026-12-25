@@ -142,6 +142,26 @@ struct FileRemoverTests {
         }
     }
 
+    @Test("an item that comes back is not counted as removed")
+    func reappearedIsNotRemoved() async throws {
+        let url = try files(1)[0]
+        let recreating = FileRemover(trash: { url in
+            try FileManager.default.removeItem(at: url)
+            try Data("new".utf8).write(to: url)
+            return URL(fileURLWithPath: "/fake-trash/item")
+        })
+        let general = await TrashExecutor(remover: recreating, activityChecker: IdleActivity()).execute(plan([url], .cache))
+        #expect(general.trashed.isEmpty)
+        #expect(general.failed.first?.error.localizedDescription.contains("created it again") == true)
+
+        let deep = await DeepCleaningExecutor(
+            pickedItems: [url], openFileSnapshotProvider: { OpenFileSnapshot(paths: ["/idle"]) },
+            isXcodeRunning: { false }, remover: recreating
+        ).execute(entries: entries([url]))
+        #expect(deep.reclaimedBytes == 0)
+        #expect(deep.failed.first?.message.contains("created it again") == true)
+    }
+
     @Test("a locked item is told to unlock, because the Trash refuses it too")
     func lockedItemAdvice() throws {
         let (folder, file) = try makeFolder(lockedFile: true)

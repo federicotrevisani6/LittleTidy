@@ -15,6 +15,14 @@ public struct FileRemover: Sendable {
         /// Something is at the original path again, for example a cache that
         /// its app wrote anew.
         public let reappeared: Bool
+
+        /// Set when the space was not freed for good.
+        var reappearedMessage: String? {
+            guard reappeared else { return nil }
+            return isPermanent
+                ? "Deleted, but an app created it again right away."
+                : "Moved to Trash, but an app created it again right away."
+        }
     }
 
     public enum Refusal: LocalizedError, Equatable {

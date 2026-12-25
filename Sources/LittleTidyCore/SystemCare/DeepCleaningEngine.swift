@@ -595,8 +595,8 @@ public actor DeepCleaningExecutor {
                     path: url.path,
                     name: entry.name,
                     bytes: bytes,
-                    status: .removed,
-                    message: removal.isPermanent ? "Permanently deleted." : "Moved to Trash.",
+                    status: removal.reappeared ? .failed : .removed,
+                    message: removal.reappearedMessage ?? (removal.isPermanent ? "Permanently deleted." : "Moved to Trash."),
                     movedToTrash: !removal.isPermanent,
                     trashPath: removal.trashURL?.path
                 ))
