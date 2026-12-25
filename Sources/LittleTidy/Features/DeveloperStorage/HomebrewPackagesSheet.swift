@@ -108,10 +108,10 @@ struct HomebrewPackagesSheet: View {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Homebrew Packages")
-                        .font(.title2.bold())
-                    Text("Spot side-by-side versioned formulae (like python@3.11 / 3.12 / 3.13), pinned packages, and standalone installs. Removal runs through `brew uninstall` without --force.")
+                        .font(.title2.weight(.semibold))
+                    Text("Spot side-by-side versions (such as python@3.11 and 3.12), pinned packages, and standalone installs. Removal runs brew uninstall without --force.")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.cleanerSecondaryText)
                 }
                 Spacer()
                 Button("Refresh", systemImage: "arrow.clockwise") {
@@ -144,17 +144,17 @@ struct HomebrewPackagesSheet: View {
             if let status = model.statusMessage {
                 Label(status, systemImage: "checkmark.circle.fill")
                     .font(.callout)
-                    .foregroundStyle(Color.cleanerSuccess)
+                    .foregroundStyle(Color.cleanerSuccessText)
                     .padding(10)
-                    .cleanerSubtleSurface()
+                    .cleanerSurface()
             }
 
             if let error = model.errorMessage {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .font(.callout)
-                    .foregroundStyle(Color.cleanerDanger)
+                    .foregroundStyle(Color.cleanerDangerText)
                     .padding(10)
-                    .cleanerSubtleSurface()
+                    .cleanerSurface()
             }
 
             if model.isLoading && model.inventory.formulae.isEmpty {
@@ -342,20 +342,21 @@ private struct HomebrewFormulaRow: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else if formula.isPinned {
-                    Text("Pinned formulae are skipped by brew cleanup. Unpin with `brew unpin \(formula.name)` before uninstalling.")
+                    Text("Pinned formulae are skipped by brew cleanup. Unpin with brew unpin \(formula.name) before uninstalling.")
                         .font(.caption)
-                        .foregroundStyle(Color.cleanerWarning)
+                        .foregroundStyle(Color.cleanerWarningText)
                 } else {
                     Text(formula.installedOnRequest ? "Installed directly by you. Nothing else in Homebrew depends on it." : "Installed as a dependency, and nothing currently installed depends on it.")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.cleanerSecondaryText)
                 }
             }
 
             Spacer(minLength: 8)
 
             Text(ByteCountFormatter.cleanerString(from: formula.bytes))
-                .font(.callout.bold().monospacedDigit())
+                .font(.callout.weight(.semibold).monospacedDigit())
+                .fixedSize()
 
             Button(isUninstalling ? "Removing…" : "Uninstall…") {
                 model.requestUninstall(formula)

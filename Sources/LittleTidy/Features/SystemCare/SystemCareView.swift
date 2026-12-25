@@ -8,22 +8,27 @@ struct SystemCareView: View {
     @State private var showingDeepCleaning = false
     @State private var showingWorktrees = false
 
+    private var hasMeasurements: Bool { !store.measurements.isEmpty }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                SystemCareHeader(store: store)
+                SystemCareHeader(
+                    store: store,
+                    hasMeasurements: hasMeasurements,
+                    showingDeepCleaning: $showingDeepCleaning,
+                    showingWorktrees: $showingWorktrees
+                )
                 if let message = store.message {
-                    Text(message).font(.callout).textSelection(.enabled).padding(12).cleanerSubtleSurface()
-                }
-                HStack(spacing: 10) {
-                    Button("Deep Cleaning Explorer…", systemImage: "magnifyingglass.circle") {
-                        showingDeepCleaning = true
-                    }
-                    .buttonStyle(.borderedProminent)
-                    Button("Agent Worktrees…", systemImage: "point.3.connected.trianglepath.dotted") { showingWorktrees = true }
+                    Text(message)
+                        .font(.callout)
+                        .textSelection(.enabled)
+                        .padding(12)
+                        .cleanerSurface()
                 }
                 SystemDiagnosisView(store: store, exploredLocation: $exploredLocation)
-            }.padding(24)
+            }
+            .padding(24)
         }
         .sheet(isPresented: $showingWorktrees) { WorktreeReviewView() }
         .sheet(isPresented: $showingDeepCleaning) {
@@ -35,20 +40,51 @@ struct SystemCareView: View {
 
 private struct SystemCareHeader: View {
     let store: SystemCareStore
+    let hasMeasurements: Bool
+    @Binding var showingDeepCleaning: Bool
+    @Binding var showingWorktrees: Bool
+
+    private var subtitle: String? {
+        store.scannedAt.map { "Last scan: \($0.formatted(date: .abbreviated, time: .shortened))" }
+    }
+
     var body: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(SidebarSection.systemDiagnosis.title).font(.title2.bold())
-                Text("Understand app data, developer resources, and protected system storage.").foregroundStyle(.secondary).font(.callout)
-                if let date = store.scannedAt {
-                    Text("Last scan: \(date.formatted(date: .abbreviated, time: .shortened))").font(.caption).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 12) {
+            CleanerPageHeader(SidebarSection.systemDiagnosis.title, subtitle: subtitle) {
+                HStack(spacing: 8) {
+                    if hasMeasurements {
+                        Button(store.isScanning ? "Cancel" : "Rescan", systemImage: store.isScanning ? "xmark.circle" : "arrow.clockwise", action: store.scan)
+                            .buttonStyle(.bordered)
+                    } else {
+                        Button(store.isScanning ? "Cancel" : "Scan Mac", systemImage: store.isScanning ? "xmark.circle" : "arrow.clockwise", action: store.scan)
+                            .buttonStyle(.borderedProminent)
+                    }
+                    Button("Export Report", systemImage: "square.and.arrow.up", action: store.exportReport)
+                        .buttonStyle(.bordered)
+                        .disabled(store.scannedAt == nil || store.isScanning)
                 }
             }
-            Spacer()
-            Button(store.isScanning ? "Cancel" : "Scan Mac", systemImage: store.isScanning ? "xmark.circle" : "arrow.clockwise", action: store.scan)
-                .buttonStyle(.borderedProminent)
-            Button("Export Report", systemImage: "square.and.arrow.up", action: store.exportReport)
-                .disabled(store.scannedAt == nil || store.isScanning)
+
+            HStack(spacing: 8) {
+                if hasMeasurements {
+                    Button("Deep Cleaning Explorer…", systemImage: "magnifyingglass.circle") {
+                        showingDeepCleaning = true
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                } else {
+                    Button("Deep Cleaning Explorer…", systemImage: "magnifyingglass.circle") {
+                        showingDeepCleaning = true
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+                Button("Agent Worktrees…", systemImage: "point.3.connected.trianglepath.dotted") {
+                    showingWorktrees = true
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
         }
     }
 }
@@ -56,27 +92,56 @@ private struct SystemCareHeader: View {
 private struct SystemDiagnosisView: View {
     let store: SystemCareStore
     @Binding var exploredLocation: StorageLocation?
+
+    private var sortedMeasurements: [StorageMeasurement] {
+        store.measurements.sorted { ($0.bytes ?? -1) > ($1.bytes ?? -1) }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if store.totalBytes > 0 {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Text("\(ByteCountFormatter.cleanerString(from: store.freeBytes)) free").font(.title3.bold())
+                        Text("\(ByteCountFormatter.cleanerString(from: store.freeBytes)) free")
+                            .font(.headline.monospacedDigit())
                         Spacer()
-                        Text("\(ByteCountFormatter.cleanerString(from: store.totalBytes)) total").foregroundStyle(.secondary)
+                        Text("\(ByteCountFormatter.cleanerString(from: store.totalBytes)) total")
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(Color.cleanerSecondaryText)
                     }
                     ProgressView(value: Double(max(0, store.totalBytes - store.freeBytes)), total: Double(store.totalBytes))
-                    Text("Folder measurements can overlap. APFS clones, compressed files, mounted images, and purgeable storage can differ from physical disk usage. These rows are not a reclaimable-space total.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }.padding(16).cleanerSurface()
+                    Text("Folder sizes can overlap due to APFS clones, compression, and purgeable storage. These measurements are diagnostic, not a reclaimable total.")
+                        .font(.caption)
+                        .foregroundStyle(Color.cleanerSecondaryText)
+                }
+                .padding(14)
+                .cleanerSurface()
             }
+
             if store.measurements.isEmpty && !store.isScanning {
-                ContentUnavailableView("Find what uses your disk", systemImage: "internaldrive", description: Text("Scan Mac to measure known storage locations and identify access gaps."))
+                ContentUnavailableView(
+                    "Find what uses your disk",
+                    systemImage: "internaldrive",
+                    description: Text("Scan Mac to measure known storage locations and identify access gaps.")
+                )
             }
-            ForEach(store.measurements.sorted { ($0.bytes ?? -1) > ($1.bytes ?? -1) }, id: \.rowID) { measurement in
-                StorageMeasurementRow(measurement: measurement, exploredLocation: $exploredLocation)
+
+            if !sortedMeasurements.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(sortedMeasurements, id: \.rowID) { measurement in
+                        StorageMeasurementRow(measurement: measurement, exploredLocation: $exploredLocation)
+                        if measurement.id != sortedMeasurements.last?.id {
+                            Divider().padding(.leading, 14)
+                        }
+                    }
+                }
+                .cleanerSurface()
             }
-            if store.isScanning { ProgressView("Measuring storage…").frame(maxWidth: .infinity) }
+
+            if store.isScanning {
+                ProgressView("Measuring storage…")
+                    .frame(maxWidth: .infinity)
+            }
         }
     }
 }
@@ -84,23 +149,59 @@ private struct SystemDiagnosisView: View {
 private struct StorageMeasurementRow: View {
     let measurement: StorageMeasurement
     @Binding var exploredLocation: StorageLocation?
+
     var body: some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(measurement.location.name).font(.headline)
-                Text(measurement.location.path).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
-                Text(measurement.location.explanation).font(.caption).foregroundStyle(.secondary)
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(measurement.location.name)
+                    .font(.subheadline.weight(.semibold))
+                Text(measurement.location.path)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(Color.cleanerSecondaryText)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                Text(measurement.location.explanation)
+                    .font(.caption)
+                    .foregroundStyle(Color.cleanerSecondaryText)
+                    .lineLimit(2)
                 if let issue = measurement.issue {
-                    Text("Size unknown · \(issue)").font(.caption).foregroundStyle(Color.cleanerWarning).lineLimit(3).help(issue).textSelection(.enabled)
+                    Text("Size unknown · \(issue)")
+                        .font(.caption)
+                        .foregroundStyle(Color.cleanerWarningText)
+                        .lineLimit(2)
+                        .help(issue)
+                        .textSelection(.enabled)
                 }
             }
+            .layoutPriority(1)
+
             Spacer(minLength: 12)
-            VStack(alignment: .trailing, spacing: 8) {
-                Text(measurement.bytes.map { ByteCountFormatter.cleanerString(from: $0) } ?? "Unknown")
-                    .font(.callout.bold().monospacedDigit())
-                Button("Explore…") { exploredLocation = measurement.location }
-                Button("Reveal") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: measurement.location.path)]) }
+
+            Text(measurement.bytes.map { ByteCountFormatter.cleanerString(from: $0) } ?? "Unknown")
+                .font(.subheadline.weight(.semibold).monospacedDigit())
+                .foregroundStyle(measurement.bytes == nil ? Color.cleanerSecondaryText : .primary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(minWidth: 76, alignment: .trailing)
+                .layoutPriority(2)
+
+            Button("Explore…") { exploredLocation = measurement.location }
+                .controlSize(.small)
+                .fixedSize()
+                .layoutPriority(2)
+
+            Button {
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: measurement.location.path)])
+            } label: {
+                Image(systemName: "magnifyingglass")
             }
-        }.padding(16).cleanerSurface()
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .help("Reveal in Finder")
+            .accessibilityLabel("Reveal \(measurement.location.name) in Finder")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
     }
 }

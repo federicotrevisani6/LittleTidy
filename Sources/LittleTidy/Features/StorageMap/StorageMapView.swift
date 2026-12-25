@@ -358,7 +358,7 @@ struct StorageMapView: View {
                     .frame(height: 420)
                     .cleanerSurface()
 
-                    VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 0) {
                         HStack {
                             Text(controller.currentDirectoryURL == nil ? "Largest Scanned Folders" : "Largest Items in \(controller.currentDirectoryURL?.lastPathComponent ?? "")")
                                 .font(.headline)
@@ -370,8 +370,13 @@ struct StorageMapView: View {
                                 .controlSize(.small)
                             }
                         }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
 
-                        ForEach(displayedFolders.prefix(20), id: \.rowID) { folder in
+                        Divider()
+
+                        let rows = Array(displayedFolders.prefix(20))
+                        ForEach(rows, id: \.rowID) { folder in
                             StorageFolderRow(
                                 name: folder.name,
                                 url: folder.url,
@@ -381,9 +386,11 @@ struct StorageMapView: View {
                                 store: store,
                                 controller: controller
                             )
+                            if folder.id != rows.last?.id {
+                                Divider().padding(.leading, 44)
+                            }
                         }
                     }
-                    .padding(16)
                     .cleanerSurface()
                 }
             }
@@ -460,10 +467,7 @@ private struct StorageMapHeaderSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Storage Map")
-                    .font(.title2.weight(.semibold))
-                Spacer()
+            CleanerPageHeader("Storage Map") {
                 if controller.navigationStack.count > 1 {
                     Button {
                         controller.navigateUp()
@@ -483,10 +487,6 @@ private struct StorageMapHeaderSection: View {
                         }
                     }
                 }
-            } else {
-                Text("Interactive treemap of your largest folders. Click any tile to drill into subfolders, or right-click to open in Deep Cleaning.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -672,12 +672,15 @@ private struct StorageFolderRow: View {
                     Text("\(counted(fileCount, "file"))")
                 }
                 Text(share.formatted(.percent.precision(.fractionLength(0...1))))
+                    .monospacedDigit()
                 Text(ByteCountFormatter.cleanerString(from: bytes))
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
+                    .foregroundStyle(.primary)
             }
             .font(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.cleanerSecondaryText)
+            .fixedSize()
 
             Button("Open") { controller.drillInto(url, store: store) }
                 .controlSize(.small)
@@ -690,8 +693,10 @@ private struct StorageFolderRow: View {
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
             .help("Reveal in Finder")
+            .accessibilityLabel("Reveal \(name) in Finder")
         }
-        .padding(.vertical, 4)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
         .contextMenu {
             Button("Open Folder") { controller.drillInto(url, store: store) }
             Button("Open in Deep Cleaning…") { controller.openInDeepCleaning(url) }

@@ -27,6 +27,19 @@ struct SmartCareBuilderTests {
         #expect(cards.first { $0.cardID == .caches }?.entries.isEmpty == true)
     }
 
+    @Test func childOfClaimedFolderIsDroppedWhileSiblingPrefixStays() {
+        let inputs = SmartCareInputs(entries: [
+            .developer: [entry("/Users/a/.cache/", 100, .recommended)],
+            .caches: [
+                entry("/Users/a/.cache/sub/item", 50, .recommended),
+                entry("/Users/a/.cache-other/item", 75, .recommended),
+                entry("/Users/a/other/../.cache/pip", 25, .recommended)
+            ]
+        ])
+        let cards = SmartCareBuilder.cards(from: inputs)
+        #expect(cards.first { $0.cardID == .caches }?.entries.map(\.path) == ["/Users/a/.cache-other/item"])
+    }
+
     @Test func headlineExcludesReviewProtectedAndTrash() {
         let inputs = SmartCareInputs(entries: [
             .developer: [entry("/a", 10, .recommended), entry("/b", 20, .review), entry("/c", 30, .protected), entry("/d", 40, .unclassified)],

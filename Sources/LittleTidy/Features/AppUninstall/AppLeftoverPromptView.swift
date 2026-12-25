@@ -20,35 +20,35 @@ struct AppLeftoverPromptView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .top, spacing: 16) {
-                Image(systemName: "app.badge.checkmark")
-                    .font(.system(size: 38))
-                    .foregroundStyle(Color.cleanerWarning)
-                    .frame(width: 48, height: 48)
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .top, spacing: 12) {
+                SmartCareTile(
+                    symbol: "app.badge.checkmark",
+                    tint: Color.cleanerWarningText,
+                    fill: Color.cleanerWarning.opacity(0.16),
+                    size: 42
+                )
 
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text("\(event.displayName) was uninstalled")
-                        .font(.title2.weight(.bold))
-                    Text("Bundle ID: \(event.bundleIdentifier)\(event.version.map { " · v\($0)" } ?? "")")
+                        .font(.title2.weight(.semibold))
+                    Text("\(event.bundleIdentifier)\(event.version.map { " · v\($0)" } ?? "")")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text("Leftover files associated with this application were found in Library. You can review and move them to Trash.")
+                        .foregroundStyle(Color.cleanerSecondaryText)
+                    Text("Matched Library files can be reviewed and moved to the Trash.")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .padding(.top, 2)
+                        .foregroundStyle(Color.cleanerSecondaryText)
                 }
             }
-            .padding(14)
-            .cleanerSurface()
 
             HStack {
                 Text("\(selectedLeftovers.count) of \(counted(event.leftovers.count, "item")) selected")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Color.cleanerSecondaryText)
                 Spacer()
-                Text("Reclaimable: \(ByteCountFormatter.cleanerString(from: selectedBytes))")
-                    .font(.headline)
-                    .foregroundStyle(Color.cleanerSuccess)
+                Text(ByteCountFormatter.cleanerString(from: selectedBytes))
+                    .font(.headline.monospacedDigit())
+                    .foregroundStyle(Color.cleanerSuccessText)
             }
 
             ScrollView {
@@ -63,7 +63,7 @@ struct AppLeftoverPromptView: View {
                         )
                     }
                 }
-                .cleanerSubtleSurface()
+                .cleanerSurface()
             }
             .frame(maxHeight: 280)
 
@@ -148,8 +148,11 @@ private struct LeftoverItemRow: View {
                 Spacer(minLength: 8)
 
                 Text(ByteCountFormatter.cleanerString(from: sizeBytes))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(Color.cleanerSecondaryText)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .frame(minWidth: 68, alignment: .trailing)
 
                 Button {
                     NSWorkspace.shared.activateFileViewerSelecting([url])
@@ -159,6 +162,7 @@ private struct LeftoverItemRow: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
                 .help("Reveal in Finder")
+                .accessibilityLabel("Reveal \(url.lastPathComponent) in Finder")
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)

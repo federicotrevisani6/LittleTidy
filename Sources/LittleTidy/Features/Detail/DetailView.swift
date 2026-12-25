@@ -18,35 +18,33 @@ struct DetailView: View {
                 SystemCareView(store: systemCare)
             case .smartCare:
                 SmartCareView(store: store, systemCare: systemCare)
-            case .overview:
-                OverviewView(store: store)
             case .developerStorage:
                 DeveloperStorageView(store: store)
             case .duplicates:
                 ReviewListView(
                     title: "Duplicate Files",
-                    subtitle: "Byte-identical copies confirmed by hash.",
+                    subtitle: "Exact copies confirmed by content hash.",
                     category: .duplicate,
                     store: store
                 )
             case .largeFiles:
                 ReviewListView(
                     title: "Large Files",
-                    subtitle: "Ranked by size, age, location, and file type.",
+                    subtitle: "Files above your size threshold.",
                     category: .largeFile,
                     store: store
                 )
             case .unusedApps:
                 ReviewListView(
                     title: "Applications",
-                    subtitle: store.includeRelatedAppData ? "App bundles and matched related app data are included when selected." : "App bundles only. Related app data stays excluded unless deep uninstall is enabled in Settings.",
+                    subtitle: store.includeRelatedAppData ? "Includes matched support data when selected." : "App bundles only. Enable related data in Settings to include support files.",
                     category: .unusedApp,
                     store: store
                 )
             case .caches:
                 ReviewListView(
                     title: "Application Caches",
-                    subtitle: "App and developer caches that are rebuilt when needed.",
+                    subtitle: "Rebuilt automatically when needed.",
                     category: .cache,
                     store: store
                 )
@@ -67,7 +65,7 @@ private struct BulkSelectionUndoBanner: View {
         HStack(spacing: 12) {
             Label(message, systemImage: "checkmark.circle")
                 .font(.subheadline.weight(.medium))
-                .foregroundStyle(Color.cleanerSuccess)
+                .foregroundStyle(Color.cleanerSuccessText)
             Spacer()
             Button("Undo") { store.undoBulkSelection() }
                 .controlSize(.small)

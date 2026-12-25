@@ -17,7 +17,7 @@ struct StartupItemsSheet: View {
                 SmartCareTile(symbol: "power", size: 40)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Login and background items").font(.title2.weight(.semibold))
-                    Text("Covers launchd items only. Items an app registers in System Settings, Login Items & Extensions are not listed here.")
+                    Text("Background helpers (launchd). Items in System Settings → Login Items & Extensions are not listed here.")
                         .font(.callout)
                         .foregroundStyle(Color.cleanerSecondaryText)
                 }
@@ -50,9 +50,9 @@ struct StartupItemsSheet: View {
                     }
                     if !broken.isEmpty {
                         StartupItemsSection(
-                            title: "Point to something that is gone",
+                            title: "Missing program",
                             bucket: .broken,
-                            note: "The program these start no longer exists. Usually the app was removed.",
+                            note: "The app these start is no longer on this Mac.",
                             store: store
                         )
                     }
@@ -129,17 +129,16 @@ private struct StartupItemRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
                         Text(item.displayName).font(.callout.weight(.semibold)).lineLimit(1)
-                        SmartCareChip(text: item.scope.label, tint: Color.cleanerSecondaryText, fill: Color(nsColor: .systemGray))
-                        if item.isBroken { SmartCareChip(text: "Broken", tint: Color.cleanerDangerText, fill: Color.cleanerDanger) }
+                        if item.scope != .user {
+                            SmartCareChip(text: item.scope.label, tint: Color.cleanerSecondaryText, fill: Color(nsColor: .systemGray))
+                        }
+                        if item.isBroken { SmartCareChip(text: "Missing", tint: Color.cleanerDangerText, fill: Color.cleanerDanger) }
                         if item.isDisabled == true { SmartCareChip(text: "Off", tint: Color.cleanerSecondaryText, fill: Color(nsColor: .systemGray)) }
                         if item.isLoaded == true { SmartCareChip(text: "Running", tint: Color.cleanerSuccessText, fill: Color.cleanerSuccess) }
                     }
                     Text(item.label).font(.subheadline).foregroundStyle(Color.cleanerSecondaryText).lineLimit(1).truncationMode(.middle)
                     if let executable = item.executable {
                         Text(executable).font(.caption).foregroundStyle(Color.cleanerSecondaryText).lineLimit(1).truncationMode(.middle)
-                    }
-                    if item.isBroken {
-                        Text("The program it starts is not there any more.").font(.subheadline).foregroundStyle(Color.cleanerDangerText)
                     }
                 }
                 Spacer(minLength: 8)
