@@ -107,7 +107,7 @@ extension ScanReviewStore {
             let summary = CleanupSummary.make(from: result) { _ in card }
             self.cleanAllSummary = summary
             self.restoreResult = nil
-            self.lastCleanupTrashPaths = Set(summary.restorable.map { $0.trashURL.path })
+            self.lastCleanupTrashPaths = result.trashPaths
             self.recordCleanAllHistory(result: result, summary: summary)
             self.everydaySelection = []
             self.isCleaningDeveloperStorage = false

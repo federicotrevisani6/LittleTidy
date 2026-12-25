@@ -185,7 +185,7 @@ The executor rechecks Xcode before **every** item and applies `DeveloperStorageI
 | `openFileCheck` | Per-project DerivedData, Simulator devices, XCTest clones | Proceeds only if a fresh `lsof -n -P -F pcn` snapshot shows no open file inside the item. If the snapshot fails or is empty, the item is skipped. The same check applies when Xcode is closed, because `xcodebuild` and other tools use this data. Simulator and XCTest devices are additionally revalidated as `Shutdown` by simctl. |
 | `requiresXcodeQuit` | Everything else (Device Support, runtimes, archives, package caches, AI data, …) | Skipped: *"Quit Xcode before cleaning this item."* |
 
-A skipped item never stops the batch; each later item is evaluated on its own. One `lsof` snapshot of all open files takes about half a second, unlike `lsof +D`, which walks the whole tree.
+A skipped item never stops the batch; each later item is evaluated on its own. One `lsof` snapshot of all open files takes under a quarter of a second, unlike `lsof +D`, which walks the whole tree.
 
 ## 5. Post-cleanup verification
 - Before a permanent delete, `DeletionPreflight` walks the item (lstat, no links followed) for files owned by another user (root, or a removed account) or locked with an immutable flag. Such files would stop the delete halfway, so the item is kept and the result says why. It is never moved to the Trash instead: the user chose a permanent delete, and can choose Move to Trash. General cleanup, Deep Cleaning and Force Delete follow the same rule, because all of them remove files through `FileRemover`.

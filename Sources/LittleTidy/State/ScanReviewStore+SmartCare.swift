@@ -70,7 +70,7 @@ extension ScanReviewStore {
         let startupCount = startupItems.isEmpty ? startupItemCount : startupItems.count
         if startupCount > 0 {
             let broken = startupItems.count(where: \.isBroken)
-            inputs.headlineText[.startupItems] = startupCount == 1 ? "1 item" : "\(startupCount) items"
+            inputs.headlineText[.startupItems] = counted(startupCount, "item")
             inputs.infoText[.startupItems] = broken > 0
                 ? "launchd items start with your Mac. \(broken) point\(broken == 1 ? "s" : "") to something that is gone."
                 : "launchd items start with your Mac."
@@ -237,7 +237,7 @@ extension ScanReviewStore {
             let summary = CleanupSummary.make(from: result, items: items)
             self.cleanAllSummary = summary
             self.restoreResult = nil
-            self.lastCleanupTrashPaths = Set(summary.restorable.map { $0.trashURL.path })
+            self.lastCleanupTrashPaths = result.trashPaths
             self.recordCleanAllHistory(result: result, summary: summary)
             self.refreshTrashPreview()
             self.snapshotReleaseResult = nil

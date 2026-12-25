@@ -200,7 +200,7 @@ public actor DeveloperToolActivityChecker: DeveloperToolActivityChecking {
         }
     }
 
-    /// Lists every open file once (about half a second) instead of walking
+    /// Lists every open file once (under a quarter of a second) instead of walking
     /// each candidate with `lsof +D`, which scales with the size of the tree.
     public func openFileSnapshot() async -> OpenFileSnapshot? {
         do {

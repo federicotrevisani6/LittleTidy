@@ -66,11 +66,11 @@ private struct TrashEmptyConfirmView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("\(preview.items.count) items, \(ByteCountFormatter.cleanerString(from: preview.totalBytes)). This cannot be undone.")
+            Text("\(counted(preview.items.count, "item")), \(ByteCountFormatter.cleanerString(from: preview.totalBytes)). This cannot be undone.")
                 .fontWeight(.semibold)
             if preview.fromLastCleanupCount > 0 {
                 SmartCarePanel(edge: Color.cleanerDanger, tint: Color.cleanerDanger) {
-                    Label("Includes \(preview.fromLastCleanupCount) items LittleTidy moved here in its last cleanup. Emptying removes your only way to restore them.",
+                    Label("Includes \(counted(preview.fromLastCleanupCount, "item")) LittleTidy moved here in its last cleanup. Emptying removes your only way to restore them.",
                           systemImage: "exclamationmark.triangle.fill")
                         .font(.callout)
                         .foregroundStyle(Color.cleanerDangerText)
@@ -116,7 +116,7 @@ private struct TrashEmptyResultView: View {
             if let blocked = result.blockedReason {
                 Label(blocked, systemImage: "hand.raised").foregroundStyle(Color.cleanerWarningText)
             } else {
-                Label("\(result.removed.count) items removed, \(ByteCountFormatter.cleanerString(from: result.bytesRemoved)) freed.",
+                Label("\(counted(result.removed.count, "item")) removed, \(ByteCountFormatter.cleanerString(from: result.bytesRemoved)) freed.",
                       systemImage: "checkmark.circle.fill")
                     .foregroundStyle(Color.cleanerSuccessText)
                 if !result.skipped.isEmpty {
@@ -196,7 +196,7 @@ private struct CleanAllConfirmView: View {
 
         VStack(alignment: .leading, spacing: 14) {
             Text("Clean \(total) safely?").font(.title2.weight(.semibold))
-            Text("\(plan.itemCount == 1 ? "1 item" : "\(plan.itemCount) items") LittleTidy considers safe to rebuild. Nothing else is touched, and the Trash is not emptied.")
+            Text("\(counted(plan.itemCount, "item")) LittleTidy considers safe to rebuild. Nothing else is touched, and the Trash is not emptied.")
                 .font(.callout)
                 .foregroundStyle(Color.cleanerSecondaryText)
 
@@ -211,7 +211,7 @@ private struct CleanAllConfirmView: View {
                             HStack {
                                 Text(row.text).font(.callout)
                                 Spacer()
-                                Text(row.count == 1 ? "1 item" : "\(row.count) items")
+                                Text(counted(row.count, "item"))
                                     .foregroundStyle(Color.cleanerSecondaryText)
                                 Text(ByteCountFormatter.cleanerString(from: row.bytes)).monospacedDigit()
                                     .frame(minWidth: 64, alignment: .trailing)
@@ -235,7 +235,7 @@ private struct CleanAllConfirmView: View {
                                 HStack {
                                     Text(group.cardID.title)
                                     Spacer()
-                                    Text(members.count == 1 ? "1 item" : "\(members.count) items")
+                                    Text(counted(members.count, "item"))
                                         .foregroundStyle(Color.cleanerSecondaryText)
                                     Text(ByteCountFormatter.cleanerString(from: members.reduce(Int64(0)) { $0 + $1.bytes }))
                                         .monospacedDigit()
@@ -515,7 +515,7 @@ private struct CleanupSummaryCardLines: View {
                     HStack {
                         Text(line.cardID.title)
                         Spacer()
-                        Text(line.removedCount == 1 ? "1 item" : "\(line.removedCount) items")
+                        Text(counted(line.removedCount, "item"))
                             .foregroundStyle(Color.cleanerSecondaryText)
                         Text(ByteCountFormatter.cleanerString(from: line.bytes))
                             .monospacedDigit()
@@ -567,7 +567,7 @@ private struct CleanupSummaryRestoreSection: View {
     var body: some View {
         if let restore = restoreResult {
             VStack(alignment: .leading, spacing: 3) {
-                Label(restore.restored.count == 1 ? "1 item put back." : "\(restore.restored.count) items put back.",
+                Label("\(counted(restore.restored.count, "item")) put back.",
                       systemImage: "arrow.uturn.backward.circle")
                     .foregroundStyle(Color.cleanerSuccessText)
                 ForEach(Array(restore.notRestored.prefix(4)), id: \.rowID) { issue in

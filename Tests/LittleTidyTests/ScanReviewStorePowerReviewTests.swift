@@ -309,6 +309,42 @@ struct ScanReviewStorePowerReviewTests {
         #expect(!FileManager.default.fileExists(atPath: app.path))
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func anItemThatComesBackIsReportedOnceAndNotRetried() async throws {
+        let root = try makeFolder(named: "Comeback", files: 1)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("0.txt")
+        let copy = root.appendingPathComponent("trashed-copy")
+        let remover = FileRemover(trash: { url in
+            try FileManager.default.moveItem(at: url, to: copy)
+            try Data("new".utf8).write(to: url)
+            return copy
+        })
+        let item = reviewItem(title: "File", category: .largeFile, confidence: .high, plannedURL: file.path)
+        let store = makeStore(items: [item], scanRoots: [root], trashExecutor: TrashExecutor(remover: remover))
+        store.setSelection(for: item, isSelected: true)
+
+        store.executeCleanup()
+        while store.isCleaning { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(store.cleanupReportItems.map(\.status) == [.cameBack])
+        #expect(store.cleanupReportItems.first?.destinationURL == copy)
+        #expect(store.lastCleanupTrashPaths == [copy.standardizedFileURL.path])
+        #expect(store.cleanupErrorMessage == "1 item came back right after removal. The report has the details.")
+        store.cleanupReportFilter = .failed
+        #expect(store.filteredCleanupReportItems().count == 1)
+
+        store.retryFailedCleanup()
+        #expect(!store.isCleaning)
+        #expect(store.cleanupReportItems.map(\.status) == [.cameBack])
+    }
+
+    @Test
+    func countedPicksSingularAndPlural() {
+        #expect([0, 1, 2].map { counted($0, "item") } == ["0 items", "1 item", "2 items"])
+        #expect(counted(1, "file or folder", plural: "files & folders") == "1 file or folder")
+        #expect(counted(2, "file or folder", plural: "files & folders") == "2 files & folders")
+    }
+
     @Test
     func approvedFolderInTheTrashIsNotScanned() throws {
         let suiteName = "LittleTidyTests.\(UUID().uuidString)"
@@ -386,7 +422,7 @@ struct ScanReviewStorePowerReviewTests {
         return url
     }
 
-    private func makeStore(items: [ReviewItem], scanRoots: [URL] = [URL(fileURLWithPath: "/tmp")], installedApps: InstalledAppCheck = InstalledAppCheck()) -> ScanReviewStore {
+    private func makeStore(items: [ReviewItem], scanRoots: [URL] = [URL(fileURLWithPath: "/tmp")], installedApps: InstalledAppCheck = InstalledAppCheck(), trashExecutor: TrashExecutor = TrashExecutor()) -> ScanReviewStore {
         let suiteName = "LittleTidyTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
@@ -397,6 +433,7 @@ struct ScanReviewStorePowerReviewTests {
             folderBookmarkStore: FolderBookmarkStore(userDefaults: defaults),
             scanPreferencesStore: ScanPreferencesStore(userDefaults: defaults),
             cleanupHistoryStore: CleanupHistoryStore(userDefaults: defaults),
+            trashExecutor: trashExecutor,
             automaticallyScanDeveloperStorage: false,
             installedApps: installedApps
         )

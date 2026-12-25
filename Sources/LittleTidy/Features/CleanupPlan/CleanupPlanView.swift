@@ -68,8 +68,8 @@ struct CleanupPlanView: View {
         let isPermanent = store.deletionMode.isPermanent
         var lines = [
             isPermanent
-                ? "\(store.selectedFilesystemEntryCount) files & folders (\(ByteCountFormatter.cleanerString(from: store.selectedBytes))) will be PERMANENTLY deleted, skipping Trash."
-                : "\(store.selectedFilesystemEntryCount) files & folders (\(ByteCountFormatter.cleanerString(from: store.selectedBytes))) will be moved to Trash.",
+                ? "\(counted(store.selectedFilesystemEntryCount, "file or folder", plural: "files & folders")) (\(ByteCountFormatter.cleanerString(from: store.selectedBytes))) will be PERMANENTLY deleted, skipping Trash."
+                : "\(counted(store.selectedFilesystemEntryCount, "file or folder", plural: "files & folders")) (\(ByteCountFormatter.cleanerString(from: store.selectedBytes))) will be moved to Trash.",
             isPermanent
                 ? "WARNING: This operation is permanent and cannot be undone."
                 : "This does not permanently delete them.",
@@ -80,7 +80,7 @@ struct CleanupPlanView: View {
         if !breakdown.isEmpty {
             lines.append("")
             lines.append(contentsOf: breakdown.map { category, count, bytes in
-                "\(category.displayTitle): \(count) items, \(ByteCountFormatter.cleanerString(from: bytes))"
+                "\(category.displayTitle): \(counted(count, "item")), \(ByteCountFormatter.cleanerString(from: bytes))"
             })
         }
 
@@ -88,7 +88,7 @@ struct CleanupPlanView: View {
         if !riskBreakdown.isEmpty {
             lines.append("")
             lines.append(contentsOf: riskBreakdown.map { risk, count, bytes in
-                "\(risk.title): \(count) items, \(ByteCountFormatter.cleanerString(from: bytes))"
+                "\(risk.title): \(counted(count, "item")), \(ByteCountFormatter.cleanerString(from: bytes))"
             })
         }
 
@@ -170,7 +170,7 @@ private struct CleanupBreakdownPanel: View {
                 HStack {
                     Text(category.displayTitle)
                     Spacer()
-                    Text("\(count) items")
+                    Text("\(counted(count, "item"))")
                         .foregroundStyle(.secondary)
                     Text(ByteCountFormatter.cleanerString(from: bytes))
                         .monospacedDigit()
@@ -184,7 +184,7 @@ private struct CleanupBreakdownPanel: View {
                 HStack {
                     Text(risk.title)
                     Spacer()
-                    Text("\(count) items")
+                    Text("\(counted(count, "item"))")
                         .foregroundStyle(.secondary)
                     Text(ByteCountFormatter.cleanerString(from: bytes))
                         .monospacedDigit()
@@ -243,8 +243,8 @@ private struct CleanupPlanSummaryPanel: View {
 
             HStack(alignment: .top, spacing: 28) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Label("\(store.selectedItems.count) items selected", systemImage: "checkmark.circle")
-                    Label("\(store.selectedFilesystemEntryCount) files & folders planned", systemImage: "doc.badge.gearshape")
+                    Label("\(counted(store.selectedItems.count, "item")) selected", systemImage: "checkmark.circle")
+                    Label("\(counted(store.selectedFilesystemEntryCount, "file or folder", plural: "files & folders")) planned", systemImage: "doc.badge.gearshape")
                     Label(ByteCountFormatter.cleanerString(from: store.selectedBytes), systemImage: "externaldrive.badge.minus")
                     Label(appSupportDataSummary, systemImage: "lock.shield")
                         .foregroundStyle(.secondary)
@@ -623,7 +623,7 @@ private struct CleanupReportView: View {
                         Label("Rescan", systemImage: "arrow.triangle.2.circlepath")
                     }
                     .disabled(store.isScanning)
-                    if store.cleanupReportItems.contains(where: { $0.status == .moved }) {
+                    if store.cleanupReportItems.contains(where: { $0.destinationURL != nil }) {
                         Button {
                             store.openTrash()
                         } label: {
@@ -718,16 +718,16 @@ private struct CleanupReportRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
 
-                if status == .skipped || status == .failed {
+                if status == .skipped || status.isStillThere {
                     Text(message)
                         .font(.caption2)
-                        .foregroundStyle(status == .failed ? Color.cleanerWarning : Color.secondary)
+                        .foregroundStyle(status.isStillThere ? Color.cleanerWarning : Color.secondary)
                         .lineLimit(2)
                 }
             }
 
             VStack(alignment: .trailing, spacing: 6) {
-                if status == .moved, let destinationURL {
+                if let destinationURL {
                     Button {
                         store.revealInFinder(forURL: destinationURL)
                     } label: {
@@ -737,7 +737,7 @@ private struct CleanupReportRow: View {
                     Button {
                         store.revealInFinder(forURL: sourceURL)
                     } label: {
-                        Label(status == .failed ? "Reveal Source" : "Reveal", systemImage: "magnifyingglass")
+                        Label(status.isStillThere ? "Reveal Source" : "Reveal", systemImage: "magnifyingglass")
                     }
                 }
             }
@@ -751,7 +751,7 @@ private struct CleanupReportRow: View {
             return "checkmark.circle"
         case .skipped:
             return "minus.circle"
-        case .failed:
+        case .cameBack, .failed:
             return "exclamationmark.triangle"
         }
     }
@@ -762,7 +762,7 @@ private struct CleanupReportRow: View {
             return .cleanerSuccess
         case .skipped:
             return .secondary
-        case .failed:
+        case .cameBack, .failed:
             return .cleanerWarning
         }
     }

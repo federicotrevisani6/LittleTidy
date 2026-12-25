@@ -348,7 +348,7 @@ struct StorageFolderBrowser: View {
             if model.deepCleaningEnabled && !model.stagedEntries.isEmpty {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(model.stagedEntries.count) item\(model.stagedEntries.count == 1 ? "" : "s") staged")
+                        Text("\(counted(model.stagedEntries.count, "item")) staged")
                             .font(.headline)
                         Text(ByteCountFormatter.cleanerString(from: model.stagedBytes))
                             .font(.caption.monospacedDigit())
@@ -591,7 +591,7 @@ private struct DeepCleaningConfirmSheet: View {
                     size: 42
                 )
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(usePermanentDelete ? "Permanently delete \(targets.count) item\(targets.count == 1 ? "" : "s")?" : "Move \(targets.count) item\(targets.count == 1 ? "" : "s") to the Trash?")
+                    Text(usePermanentDelete ? "Permanently delete \(counted(targets.count, "item"))?" : "Move \(counted(targets.count, "item")) to the Trash?")
                         .font(.title2.weight(.semibold))
                     Text("Total measured size: \(ByteCountFormatter.cleanerString(from: model.stagedBytes)). Open-file checks run again immediately before removal.")
                         .font(.callout)
@@ -653,7 +653,7 @@ private struct DeepCleaningResultBanner: View {
                         .foregroundStyle(Color.cleanerDanger)
                 } else {
                     Label(
-                        "Removed \(result.removed.count) item(s) (\(ByteCountFormatter.cleanerString(from: result.reclaimedBytes))) · \(result.skipped.count) skipped · \(result.failed.count) failed",
+                        "Removed \(counted(result.removed.count, "item")) (\(ByteCountFormatter.cleanerString(from: result.reclaimedBytes))) · \(result.skipped.count) skipped · \(result.failed.count) failed",
                         systemImage: result.failed.isEmpty && result.skipped.isEmpty ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
                     )
                     .font(.callout.weight(.semibold))
@@ -676,7 +676,7 @@ private struct DeepCleaningResultBanner: View {
             }
 
             if let restoreResult {
-                Text("Restored \(restoreResult.restored.count) item(s); \(restoreResult.notRestored.count) could not be restored.")
+                Text("Restored \(counted(restoreResult.restored.count, "item")); \(restoreResult.notRestored.count) could not be restored.")
                     .font(.caption)
                     .foregroundStyle(Color.cleanerSuccess)
             }

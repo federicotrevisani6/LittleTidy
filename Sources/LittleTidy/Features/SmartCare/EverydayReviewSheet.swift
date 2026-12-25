@@ -161,7 +161,7 @@ private struct EverydayReviewFooter: View {
         HStack {
             Text(selectedCount == 0
                  ? "Nothing selected."
-                 : "\(selectedCount == 1 ? "1 item" : "\(selectedCount) items"), \(ByteCountFormatter.cleanerString(from: selectedBytes))")
+                 : "\(counted(selectedCount, "item")), \(ByteCountFormatter.cleanerString(from: selectedBytes))")
                 .font(.callout)
                 .foregroundStyle(Color.cleanerSecondaryText)
             Spacer()
@@ -170,7 +170,7 @@ private struct EverydayReviewFooter: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(selectedCount == 0)
                 .confirmationDialog(
-                    "Move \(selectedCount == 1 ? "1 item" : "\(selectedCount) items") to the Trash?",
+                    "Move \(counted(selectedCount, "item")) to the Trash?",
                     isPresented: $confirming,
                     titleVisibility: .visible
                 ) {

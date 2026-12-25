@@ -19,7 +19,7 @@ public struct DeveloperStorageCleanupResultItem: Codable, Equatable, Sendable {
     /// shared with clones or held by a local snapshot.
     public let allocatedBytes: Int64
     /// Where the item was before it moved to the Trash, and where it is now.
-    /// Both are set only for Trash moves; they make Restore possible.
+    /// `trashPath` is set only for Trash moves; together they make Restore possible.
     public let originalPath: String?
     public let trashPath: String?
 
@@ -96,6 +96,12 @@ public struct DeveloperStorageCleanupResult: Codable, Equatable, Sendable {
     /// Items that were not removed, with the executor's reason for each.
     public var unresolvedItems: [DeveloperStorageCleanupResultItem] {
         items.filter { $0.status != .removed }
+    }
+
+    /// Where this cleanup's items are in the Trash, including the old copy of
+    /// an item that came back.
+    public var trashPaths: Set<String> {
+        Set(items.compactMap(\.trashPath))
     }
 
     /// Bytes now in the Trash. They are freed only when the Trash is emptied.
@@ -313,8 +319,8 @@ public actor DeveloperStorageCleanupExecutor {
         } catch {
             return result(item, status: .failed, message: remainingDataMessage(for: url, error: error))
         }
-        guard !removal.reappeared else {
-            return result(item, status: .failed, message: "The item is still present after cleanup. Another process may have recreated it.")
+        if let comeback = removal.comeback {
+            return result(item, status: .failed, message: comeback.message, movedToTrash: !comeback.isPermanent, originalPath: url.path, trashPath: comeback.trashURL?.path)
         }
         return removal.isPermanent
             ? result(item, status: .removed, message: "Permanently deleted.")

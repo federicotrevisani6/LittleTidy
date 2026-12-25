@@ -701,7 +701,7 @@ private struct DeletionSafetySettingsTab: View {
         }
         .formStyle(.grouped)
         .confirmationDialog(
-            "Permanently delete \(droppedURLsToForceDelete.count) item\(droppedURLsToForceDelete.count == 1 ? "" : "s")?",
+            "Permanently delete \(counted(droppedURLsToForceDelete.count, "item"))?",
             isPresented: $showingForceDeleteConfirmation,
             titleVisibility: .visible
         ) {
@@ -762,7 +762,7 @@ private struct DeletionSafetySettingsTab: View {
             )
             let notRemoved = result.skipped + result.failed
             forceDeleteHadProblems = !notRemoved.isEmpty
-            forceDeleteResultMessage = (["Permanently deleted \(result.removed.count) of \(urls.count) items."]
+            forceDeleteResultMessage = (["Permanently deleted \(result.removed.count) of \(counted(urls.count, "item"))."]
                 + notRemoved.map(\.reportLine)).joined(separator: "\n")
             droppedURLsToForceDelete = []
         }
