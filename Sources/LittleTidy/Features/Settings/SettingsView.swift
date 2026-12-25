@@ -83,6 +83,7 @@ private struct GeneralSettingsTab: View {
 
 private struct PermissionsSettingsTab: View {
     @State private var fullDiskAccessSnapshot: FullDiskAccessSnapshot = .noneConfirmed()
+    @State private var refreshTick = 0
 
     var body: some View {
         Form {
@@ -151,21 +152,23 @@ private struct PermissionsSettingsTab: View {
                         .foregroundStyle(.secondary)
                     Spacer()
                     Button("Refresh Status") {
-                        refreshAll()
+                        refreshTick += 1
                     }
                     .controlSize(.small)
                 }
             }
         }
         .formStyle(.grouped)
-        .onAppear { refreshAll() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            refreshAll()
+        .task(id: refreshTick) {
+            let snapshot = await Task.detached(priority: .utility) {
+                FullDiskAccess.probe()
+            }.value
+            guard !Task.isCancelled else { return }
+            fullDiskAccessSnapshot = snapshot
         }
-    }
-
-    private func refreshAll() {
-        fullDiskAccessSnapshot = FullDiskAccess.probe()
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshTick += 1
+        }
     }
 
     private var fdaIcon: String {
@@ -459,7 +462,10 @@ private struct NotificationsSettingsTab: View {
     private func runAudit() async {
         isChecking = true
         defer { isChecking = false }
-        let trashStatus = FullDiskAccess.probe().status(for: .trash)
+        let trashStatus = await Task.detached(priority: .utility) {
+            FullDiskAccess.probe().status(for: .trash)
+        }.value
+        guard !Task.isCancelled else { return }
         report = await AppUninstallNotificationManager.shared.diagnose(
             trashAccessStatus: trashStatus,
             trashWatcherEnabled: prefsModel.enableTrashWatcher

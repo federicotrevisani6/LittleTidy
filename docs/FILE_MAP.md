@@ -124,8 +124,6 @@ Not yet described below: `Sources/LittleTidyCore/SystemCare/` (`BoundedCommandRu
   - [`StartupItemsSheet.swift`](../Sources/LittleTidy/Features/SmartCare/StartupItemsSheet.swift): The login and background items list (broken ones first, Apple's collapsed) with a switch for the user's own items. State lives in [`ScanReviewStore+StartupItems.swift`](../Sources/LittleTidy/State/ScanReviewStore+StartupItems.swift).
   - [`PermissionGuideSheet.swift`](../Sources/LittleTidy/Features/SmartCare/PermissionGuideSheet.swift): The permissions guide: what Full Disk Access unlocks, which cards depend on it, one button to System Settings, "Not Now" remembered. Opens once at launch when something is not confirmed, and from every "Allow Access…" button.
   - [`SmartCareSheets.swift`](../Sources/LittleTidy/Features/SmartCare/SmartCareSheets.swift): The "Empty the Trash?" sheet, the "Clean X safely?" sheet and the cleanup result view.
-- `Overview/`
-  - [`OverviewView.swift`](../Sources/LittleTidy/Features/Overview/OverviewView.swift): Dashboard showing scanned stats, quick-action cards, access readiness list, live scanning progress bar, and scan issue disclosures.
 - `DeveloperStorage/`
   - [`DeveloperStorageView.swift`](../Sources/LittleTidy/Features/DeveloperStorage/DeveloperStorageView.swift): Dedicated developer storage view: category cards, recommendation badges, active Xcode warning banner, simulator details, and cleanup action buttons.
 - `ReviewList/`
@@ -140,7 +138,7 @@ Not yet described below: `Sources/LittleTidyCore/SystemCare/` (`BoundedCommandRu
 - `Settings/`
   - [`SettingsView.swift`](../Sources/LittleTidy/Features/Settings/SettingsView.swift): Multi-tab macOS settings window for scan rules, thresholds, developer options, updates, and permanent deletion toggle.
 - `Detail/`
-  - [`DetailView.swift`](../Sources/LittleTidy/Features/Detail/DetailView.swift): Router view switching between Overview, ReviewList, DeveloperStorage, StorageMap, and CleanupPlan based on sidebar selection.
+  - [`DetailView.swift`](../Sources/LittleTidy/Features/Detail/DetailView.swift): Router view switching between SmartCare, SystemCare, ReviewList, DeveloperStorage, StorageMap, and CleanupPlan based on sidebar selection.
 
 #### UI Components (`Sources/LittleTidy/UIComponents/`)
 - [`CleanerPalette.swift`](../Sources/LittleTidy/UIComponents/CleanerPalette.swift): Semantic color extensions (`cleanerSuccess`, `cleanerWarning`, `cleanerInfo`, `cleanerDanger`) tied to AppKit dynamic colors.

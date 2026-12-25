@@ -3,7 +3,6 @@ import Foundation
 enum SidebarSection: String, CaseIterable, Identifiable {
     case smartCare
     case systemDiagnosis
-    case overview
     case storage
     case developerStorage
     case unusedApps
@@ -31,7 +30,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
 
         var sections: [SidebarSection] {
             switch self {
-            case .system: [.smartCare, .overview, .systemDiagnosis, .storage]
+            case .system: [.smartCare, .systemDiagnosis, .storage]
             case .cleanup: [.developerStorage, .caches, .duplicates, .largeFiles, .unusedApps]
             case .review: [.cleanupPlan]
             }
@@ -42,7 +41,6 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         switch self {
         case .systemDiagnosis: "System Diagnosis"
         case .smartCare: "Smart Care"
-        case .overview: "Storage Overview"
         case .developerStorage: "Developer Storage"
         case .duplicates: "Duplicate Files"
         case .largeFiles: "Large Files"
@@ -57,7 +55,6 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         switch self {
         case .systemDiagnosis: "internaldrive.fill"
         case .smartCare: "checkmark.shield"
-        case .overview: "gauge.with.needle"
         case .developerStorage: "hammer"
         case .duplicates: "doc.on.doc"
         case .largeFiles: "internaldrive"
@@ -72,7 +69,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         switch self {
         case .duplicates, .largeFiles, .unusedApps, .caches:
             true
-        case .smartCare, .overview, .storage, .developerStorage, .cleanupPlan, .systemDiagnosis:
+        case .smartCare, .storage, .developerStorage, .cleanupPlan, .systemDiagnosis:
             false
         }
     }

@@ -46,10 +46,6 @@ private struct SidebarRow: View {
             if store.isScanning { return "…" }
             let safe = store.smartCareSafeBytes
             return safe > 0 ? ByteCountFormatter.cleanerString(from: safe) : ""
-        case .overview:
-            if store.isScanning { return "…" }
-            let total = store.reclaimableBytes(for: .cache) + store.reclaimableBytes(for: .duplicate) + store.recommendedDeveloperReclaimableBytes
-            return total > 0 ? ByteCountFormatter.cleanerString(from: total) : ""
         case .developerStorage:
             if store.isScanningDeveloperStorage { return "…" }
             return store.totalDeveloperBytes > 0 ? ByteCountFormatter.cleanerString(from: store.totalDeveloperBytes) : ""

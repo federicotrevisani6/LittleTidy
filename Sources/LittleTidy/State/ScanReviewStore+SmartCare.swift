@@ -291,11 +291,8 @@ extension ScanReviewStore {
     /// Shows the guide once, when something is not confirmed and the person
     /// has not chosen "Not now" before. It never opens System Settings itself.
     func presentPermissionGuideIfNeeded() {
-        refreshPermissionReadiness(probeFullDiskAccess: true)
-        let dismissed = UserDefaults.standard.bool(forKey: Self.permissionGuideDismissedKey)
-        if PermissionGuide.shouldPresent(items: permissionItems, dismissedBefore: dismissed) {
-            showPermissionGuide = true
-        }
+        pendingPermissionGuideCheck = true
+        probePermissionsAsync()
     }
 
     /// "Not now" and Done are remembered, so the guide does not nag at launch.
@@ -306,35 +303,54 @@ extension ScanReviewStore {
     }
 
     /// Runs when the app becomes active again, for example after the person
-    /// granted access in System Settings: probes each protected folder and refreshes
-    /// only the cards that just gained access, without a full manual rescan.
+    /// granted access in System Settings: probes each protected folder off the
+    /// main thread and refreshes only the cards that just gained access.
     func recheckPermissions() {
-        let previousSnapshot = fullDiskAccessSnapshot
-        refreshPermissionReadiness(probeFullDiskAccess: true)
-        let currentSnapshot = fullDiskAccessSnapshot
+        probePermissionsAsync()
+    }
 
-        let trashBecameAllowed = previousSnapshot.status(for: .trash) != .allowed
-            && currentSnapshot.status(for: .trash) == .allowed
-        if trashNeedsAccess && currentSnapshot.status(for: .trash) == .allowed || trashBecameAllowed {
-            refreshTrashPreview()
-            if enableTrashWatcher {
-                // Re-arm Trash watcher once ~/.Trash access is newly granted so existing
-                // trashed apps are seeded cleanly and future uninstalls fire notifications.
-                updateTrashWatcherState()
+    private func probePermissionsAsync() {
+        permissionProbeTask?.cancel()
+        permissionProbeTask = Task { [weak self] in
+            let currentSnapshot = await Task.detached(priority: .utility) {
+                FullDiskAccess.probe()
+            }.value
+            guard !Task.isCancelled, let self else { return }
+
+            let previousSnapshot = self.fullDiskAccessSnapshot
+            self.fullDiskAccessSnapshot = currentSnapshot
+
+            if self.pendingPermissionGuideCheck {
+                self.pendingPermissionGuideCheck = false
+                let dismissed = UserDefaults.standard.bool(forKey: Self.permissionGuideDismissedKey)
+                if PermissionGuide.shouldPresent(items: self.permissionItems, dismissedBefore: dismissed) {
+                    self.showPermissionGuide = true
+                }
             }
-        }
 
-        let backupsBecameAllowed = previousSnapshot.status(for: .iosBackups) != .allowed
-            && currentSnapshot.status(for: .iosBackups) == .allowed
-        let mailBecameAllowed = previousSnapshot.status(for: .mailDownloads) != .allowed
-            && currentSnapshot.status(for: .mailDownloads) == .allowed
-        let backupsWaiting = everydayResults[.iosBackups]?.problem == .needsAccess
-            && currentSnapshot.status(for: .iosBackups) == .allowed
-        let mailWaiting = everydayResults[.mailDownloads]?.problem == .needsAccess
-            && currentSnapshot.status(for: .mailDownloads) == .allowed
+            let trashBecameAllowed = previousSnapshot.status(for: .trash) != .allowed
+                && currentSnapshot.status(for: .trash) == .allowed
+            if (self.trashNeedsAccess && currentSnapshot.status(for: .trash) == .allowed) || trashBecameAllowed {
+                self.refreshTrashPreview()
+                if self.enableTrashWatcher {
+                    // Re-arm Trash watcher once ~/.Trash access is newly granted so existing
+                    // trashed apps are seeded cleanly and future uninstalls fire notifications.
+                    self.updateTrashWatcherState()
+                }
+            }
 
-        if backupsBecameAllowed || mailBecameAllowed || backupsWaiting || mailWaiting {
-            scanEverydaySpace()
+            let backupsBecameAllowed = previousSnapshot.status(for: .iosBackups) != .allowed
+                && currentSnapshot.status(for: .iosBackups) == .allowed
+            let mailBecameAllowed = previousSnapshot.status(for: .mailDownloads) != .allowed
+                && currentSnapshot.status(for: .mailDownloads) == .allowed
+            let backupsWaiting = self.everydayResults[.iosBackups]?.problem == .needsAccess
+                && currentSnapshot.status(for: .iosBackups) == .allowed
+            let mailWaiting = self.everydayResults[.mailDownloads]?.problem == .needsAccess
+                && currentSnapshot.status(for: .mailDownloads) == .allowed
+
+            if backupsBecameAllowed || mailBecameAllowed || backupsWaiting || mailWaiting {
+                self.scanEverydaySpace()
+            }
         }
     }
 }

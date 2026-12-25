@@ -27,28 +27,20 @@ final class ScanReviewStore {
     var skippedItems = 0
     var permissionErrors = 0
     var fullDiskAccessSnapshot: FullDiskAccessSnapshot = .noneConfirmed()
-    var isFullDiskAccessGranted = false
     var scanIssues: [ScanIssue] = []
     var statusMessage = "Ready"
-    var permissionReadinessItems: [PermissionReadinessItem] = []
     var scanRoots: [URL] {
         didSet {
             scanRootsRevision += 1
-            refreshPermissionReadiness()
         }
     }
     var scanRootsRevision = 0
-    var appRoots: [URL] {
-        didSet { refreshPermissionReadiness() }
-    }
+    var appRoots: [URL]
     var includeHiddenFiles = false {
         didSet { persistScanPreferences() }
     }
     var includeSystemFolders = false {
-        didSet {
-            persistScanPreferences()
-            refreshPermissionReadiness()
-        }
+        didSet { persistScanPreferences() }
     }
     var includeCaches = true {
         didSet { persistScanPreferences() }
@@ -135,6 +127,9 @@ final class ScanReviewStore {
     var changingStartupItemID: String?
     // Permissions guide.
     var showPermissionGuide = false
+    @ObservationIgnored var permissionProbeTask: Task<Void, Never>?
+    @ObservationIgnored var pendingPermissionGuideCheck = false
+    @ObservationIgnored private var trashWatcherTask: Task<Void, Never>?
 
     @ObservationIgnored private var scanTask: Task<Void, Never>?
     /// Bumped on every start and cancel. A scan that is no longer the current
@@ -199,13 +194,12 @@ final class ScanReviewStore {
         self.allowPermanentDeletion = preferences.allowPermanentDeletion
         self.deletionMode = preferences.deletionMode
         self.cleanupHistory = cleanupHistoryStore.load()
-        refreshXcodeRunningState()
-        refreshPermissionReadiness(probeFullDiskAccess: true)
-        updateTrashWatcherState()
         setupNotificationHandling()
         observeExternalPreferenceChanges()
-        if automaticallyScanDeveloperStorage {
-            Task { [weak self] in
+        updateTrashWatcherState()
+        Task { [weak self] in
+            self?.refreshXcodeRunningState()
+            if automaticallyScanDeveloperStorage {
                 self?.refreshDeveloperStorage()
             }
         }
@@ -214,6 +208,8 @@ final class ScanReviewStore {
     deinit {
         scanTask?.cancel()
         developerStorageTask?.cancel()
+        permissionProbeTask?.cancel()
+        trashWatcherTask?.cancel()
         trashWatcher.stop()
     }
 
@@ -449,17 +445,24 @@ final class ScanReviewStore {
     }
 
     func updateTrashWatcherState() {
+        trashWatcherTask?.cancel()
+        let watcher = trashWatcher
         if enableTrashWatcher {
-            trashWatcher.start { [weak self] event in
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    guard event.totalLeftoverBytes > 0 else { return }
-                    self.pendingUninstallEvent = event
-                    AppUninstallNotificationManager.shared.postNotification(for: event)
+            trashWatcherTask = Task.detached(priority: .utility) { [weak self] in
+                guard !Task.isCancelled else { return }
+                watcher.start { [weak self] event in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        guard event.totalLeftoverBytes > 0 else { return }
+                        self.pendingUninstallEvent = event
+                        AppUninstallNotificationManager.shared.postNotification(for: event)
+                    }
                 }
             }
         } else {
-            trashWatcher.stop()
+            trashWatcherTask = Task.detached(priority: .utility) {
+                watcher.stop()
+            }
         }
     }
 
@@ -485,16 +488,6 @@ final class ScanReviewStore {
                         )
                     }
                 }
-            }
-        }
-
-        NotificationCenter.default.addObserver(
-            forName: NSApplication.didBecomeActiveNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.refreshPermissionReadiness()
             }
         }
     }
@@ -703,10 +696,6 @@ final class ScanReviewStore {
             hasSelection: !selected.isEmpty,
             warnings: cleanupPlanWarnings(for: selected)
         )
-    }
-
-    var hasPermissionWarnings: Bool {
-        permissionReadinessItems.contains { $0.severity == .warning }
     }
 
     func items(for category: CleanupCategory) -> [ReviewItem] {
@@ -1530,7 +1519,6 @@ final class ScanReviewStore {
                 self.currentScanLocation = nil
                 self.progress = 0.9
                 self.statusMessage = "Analyzing files"
-                self.refreshPermissionReadiness()
 
                 let records = scanOutput.records
                 let analysis = Task.detached(priority: .userInitiated) {
@@ -1569,7 +1557,6 @@ final class ScanReviewStore {
                 self.isScanning = false
                 self.scanDidFail = true
                 self.statusMessage = "Scan failed: \(error.localizedDescription)"
-                self.refreshPermissionReadiness()
             }
         }
     }
@@ -1607,117 +1594,6 @@ final class ScanReviewStore {
         }
 
         return warnings
-    }
-
-    func refreshPermissionReadiness(probeFullDiskAccess: Bool = false) {
-        if probeFullDiskAccess {
-            fullDiskAccessSnapshot = FullDiskAccess.probe()
-        }
-        isFullDiskAccessGranted = fullDiskAccessSnapshot.hasFullAccess
-        var items: [PermissionReadinessItem] = []
-        var rootIssues = rootReadinessIssues(for: scanRoots, label: "File root")
-        rootIssues += rootReadinessIssues(for: appRoots, label: "App root")
-
-        if scanRoots.isEmpty {
-            rootIssues.append(PermissionReadinessItem(
-                title: "No file folders selected",
-                detail: "Choose at least one folder before scanning for duplicates and large files.",
-                severity: .warning,
-                url: nil
-            ))
-        }
-
-        if rootIssues.isEmpty {
-            items.append(PermissionReadinessItem(
-                title: "Selected folders accessible",
-                detail: "\(scanRoots.count) file roots and \(appRoots.count) app roots are ready to scan.",
-                severity: .ready,
-                url: nil
-            ))
-        } else {
-            items.append(contentsOf: rootIssues.prefix(6))
-        }
-
-        switch fullDiskAccessSnapshot.coverage {
-        case .full:
-            items.append(PermissionReadinessItem(
-                title: "Full Disk Access: Granted",
-                detail: "LittleTidy can inspect all protected locations it uses without restrictions.",
-                severity: .ready,
-                url: nil
-            ))
-        case .partial(let allowedCount, let totalChecked):
-            let deniedNames = fullDiskAccessSnapshot.deniedProtectedAreas.map(\.title).joined(separator: ", ")
-            items.append(PermissionReadinessItem(
-                title: "Full Disk Access: Partial (\(allowedCount) of \(totalChecked) folders)",
-                detail: deniedNames.isEmpty
-                    ? "Some protected folders are accessible while others remain restricted."
-                    : "Still restricted: \(deniedNames). On macOS 27.3+, you can grant access only to the folders you want.",
-                severity: .advisory,
-                url: nil
-            ))
-        case .none:
-            if includeSystemFolders || permissionErrors > 0 {
-                items.append(PermissionReadinessItem(
-                    title: "Full Disk Access: Required for Protected Areas",
-                    detail: "Protected locations such as Trash, backups, and Mail downloads require Full Disk Access (or per-folder access on macOS 27.3+).",
-                    severity: .warning,
-                    url: nil
-                ))
-            } else {
-                items.append(PermissionReadinessItem(
-                    title: "Full Disk Access: Not Granted (Optional)",
-                    detail: "Folder-based scans work with selected folders. Grant Full Disk Access (or per-folder access on macOS 27.3+) to unlock Trash, backups, and Mail attachments.",
-                    severity: .advisory,
-                    url: nil
-                ))
-            }
-        }
-
-        permissionReadinessItems = items
-    }
-
-    private func rootReadinessIssues(for roots: [URL], label: String) -> [PermissionReadinessItem] {
-        roots.compactMap { root in
-            if !includeSystemFolders, Self.isSystemRoot(root) {
-                return PermissionReadinessItem(
-                    title: "\(label) blocked by settings",
-                    detail: "\(root.path(percentEncoded: false)) is a system location. Enable system folders only when you intend to scan it.",
-                    severity: .warning,
-                    url: root
-                )
-            }
-
-            var isDirectory: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: root.path, isDirectory: &isDirectory) else {
-                return PermissionReadinessItem(
-                    title: "\(label) missing",
-                    detail: root.path(percentEncoded: false),
-                    severity: .warning,
-                    url: root
-                )
-            }
-
-            guard isDirectory.boolValue else {
-                return PermissionReadinessItem(
-                    title: "\(label) is not a folder",
-                    detail: root.path(percentEncoded: false),
-                    severity: .warning,
-                    url: root
-                )
-            }
-
-            guard FileManager.default.isReadableFile(atPath: root.path) else {
-                return PermissionReadinessItem(
-                    title: "\(label) not readable",
-                    detail: "\(root.path(percentEncoded: false)) may need folder permission or Full Disk Access.",
-                    severity: .warning,
-                    url: root
-                )
-            }
-
-            return nil
-        }
     }
 
     private func recordScanIssue(kind: ScanIssue.Kind, url: URL, message: String) {

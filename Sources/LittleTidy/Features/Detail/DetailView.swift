@@ -18,8 +18,6 @@ struct DetailView: View {
                 SystemCareView(store: systemCare)
             case .smartCare:
                 SmartCareView(store: store, systemCare: systemCare)
-            case .overview:
-                OverviewView(store: store)
             case .developerStorage:
                 DeveloperStorageView(store: store)
             case .duplicates:
