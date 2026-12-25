@@ -56,7 +56,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
     var systemImage: String {
         switch self {
         case .systemDiagnosis: "internaldrive.fill"
-        case .smartCare: "sparkles"
+        case .smartCare: "checkmark.shield"
         case .overview: "gauge.with.needle"
         case .developerStorage: "hammer"
         case .duplicates: "doc.on.doc"

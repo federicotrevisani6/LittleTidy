@@ -233,11 +233,11 @@ struct StorageFolderBrowser: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(model.deepCleaningEnabled ? "Deep Cleaning Explorer" : "Explore storage")
-                        .font(.title2.bold())
+                    Text(model.deepCleaningEnabled ? "Deep Cleaning Explorer" : "Explore Storage")
+                        .font(.title2.weight(.semibold))
                     Text(model.path)
                         .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.cleanerSecondaryText)
                         .textSelection(.enabled)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -458,19 +458,19 @@ private struct StorageFolderRow: View {
                         DeepCleaningRiskChip(risk: assessment.risk)
                     }
                     if assessment.hasOpenFiles {
-                        SmartCareChip(text: "In use", tint: Color.cleanerDanger, fill: Color.cleanerDanger)
+                        SmartCareChip(text: "In use", tint: Color.cleanerDangerText, fill: Color.cleanerDanger)
                     }
                 }
 
                 Text(entry.kind.title)
-                    .font(.caption.bold())
-                    .foregroundStyle(Color.cleanerInfo)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.cleanerInfoText)
 
                 if model.deepCleaningEnabled {
                     ForEach(assessment.warnings, id: \.self) { warning in
                         Text("• \(warning)")
                             .font(.caption)
-                            .foregroundStyle(assessment.risk == .blocked || assessment.risk == .high ? Color.cleanerWarning : .secondary)
+                            .foregroundStyle(assessment.risk == .blocked || assessment.risk == .high ? Color.cleanerWarningText : Color.cleanerSecondaryText)
                     }
                     if let guidance = assessment.alternativeGuidance {
                         Text(guidance)
@@ -496,7 +496,8 @@ private struct StorageFolderRow: View {
 
             VStack(alignment: .trailing, spacing: 8) {
                 Text(entry.bytes.map { ByteCountFormatter.cleanerString(from: $0) } ?? "Unknown")
-                    .font(.callout.bold().monospacedDigit())
+                    .font(.callout.weight(.semibold).monospacedDigit())
+                    .fixedSize()
                 HStack(spacing: 6) {
                     if entry.canExplore {
                         Button("Open") { model.open(entry.path) }
@@ -521,7 +522,7 @@ private struct DeepCleaningRiskChip: View {
         switch risk {
         case .low: Color.cleanerSuccessText
         case .medium: Color.cleanerWarningText
-        case .high: Color.cleanerDanger
+        case .high: Color.cleanerDangerText
         case .blocked: Color.cleanerSecondaryText
         }
     }

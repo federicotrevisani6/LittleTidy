@@ -21,7 +21,7 @@ struct SmartCareView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 20) {
                 if store.isScanning {
                     SmartCareScanProgressView(
                         currentScanLocation: store.currentScanLocation,
@@ -151,7 +151,7 @@ private struct SmartCareScanButton: View {
         } label: {
             Label(
                 isScanning ? "Cancel" : (hasResults ? "Scan Again" : "Scan"),
-                systemImage: isScanning ? "xmark.circle" : (hasResults ? "arrow.clockwise" : "sparkle.magnifyingglass")
+                systemImage: isScanning ? "xmark.circle" : (hasResults ? "arrow.clockwise" : "magnifyingglass")
             )
             .labelStyle(.titleAndIcon)
         }
@@ -190,9 +190,9 @@ private struct SmartCarePreScanView: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            SmartCareTile(symbol: "sparkles", tint: Color.accentColor, fill: Color.accentColor.opacity(0.14), size: 56)
+            SmartCareTile(symbol: "checkmark.shield", tint: Color.accentColor, fill: Color.accentColor.opacity(0.14), size: 56)
             Text("Check your Mac").font(.title2.weight(.semibold))
-            Text("One scan reads caches, developer data, AI tools, the Trash, apps and snapshots. Nothing is removed until you confirm.")
+            Text("Scans caches, developer data, AI tools, the Trash, apps, and snapshots. Nothing is removed until you confirm.")
                 .font(.callout)
                 .foregroundStyle(Color.cleanerSecondaryText)
                 .multilineTextAlignment(.center)
@@ -201,7 +201,7 @@ private struct SmartCarePreScanView: View {
                 store.startSmartCareScan()
                 if !systemCare.isScanning { systemCare.scan() }
             } label: {
-                Label("Scan", systemImage: "sparkle.magnifyingglass")
+                Label("Scan Mac", systemImage: "magnifyingglass")
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
@@ -259,16 +259,16 @@ private struct SmartCareSafeBlock: View {
                     if isScanningDeveloperStorage {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
-                            Text("Scanning…").font(.system(size: 22, weight: .semibold)).foregroundStyle(Color.cleanerSecondaryText)
+                            Text("Scanning…").font(.title2.weight(.semibold)).foregroundStyle(Color.cleanerSecondaryText)
                         }
                         .frame(height: 40, alignment: .leading)
                     } else {
-                        SmartCareNumber(bytes: safeBytes, size: 34)
+                        SmartCareNumber(bytes: safeBytes, size: 32)
                     }
-                    Text("you can clean safely").font(.body.weight(.medium))
+                    Text("safe to clean").font(.subheadline.weight(.medium))
                 }
             }
-            Text("Recommended items only. Most are rebuilt by the tools that made them.")
+            Text("Rebuildable caches and orphaned developer data.")
                 .font(.subheadline)
                 .foregroundStyle(Color.cleanerSecondaryText)
 
@@ -282,7 +282,6 @@ private struct SmartCareSafeBlock: View {
                 }
             }
             .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.capsule)
             .controlSize(.large)
             .disabled(!canCleanAllSafe)
             .accessibilityLabel(isCandidateEmpty ? "Nothing safe to clean" : "Clean \(ByteCountFormatter.cleanerString(from: candidateTotalBytes)) safely")
@@ -293,8 +292,8 @@ private struct SmartCareSafeBlock: View {
                     .foregroundStyle(Color.cleanerDangerText)
             }
         }
-        .padding(.vertical, 20)
-        .padding(.horizontal, 22)
+        .padding(.vertical, 16)
+        .padding(.horizontal, 20)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -307,16 +306,16 @@ private struct SmartCareReviewBlock: View {
             HStack(alignment: .top, spacing: 12) {
                 SmartCareTile(symbol: "eye", tint: Color.cleanerInfoText, fill: Color.cleanerInfo.opacity(0.18), size: 34)
                 VStack(alignment: .leading, spacing: 2) {
-                    SmartCareNumber(bytes: reviewBytes, size: 34)
-                    Text("to review first").font(.body.weight(.medium))
+                    SmartCareNumber(bytes: reviewBytes, size: 32)
+                    Text("to review first").font(.subheadline.weight(.medium))
                 }
             }
-            Text("You decide item by item. Open Review on a card.")
+            Text("Review each category before removing.")
                 .font(.subheadline)
                 .foregroundStyle(Color.cleanerSecondaryText)
         }
-        .padding(.vertical, 20)
-        .padding(.horizontal, 22)
+        .padding(.vertical, 16)
+        .padding(.horizontal, 20)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

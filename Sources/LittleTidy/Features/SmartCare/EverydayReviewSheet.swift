@@ -103,30 +103,32 @@ private struct EverydayReviewRow: View {
                         .accessibilityHidden(true)
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(item.name).font(.callout.weight(.semibold)).lineLimit(1).truncationMode(.middle)
                         Spacer()
                         Text(ByteCountFormatter.cleanerString(from: item.bytes))
-                            .font(.callout)
+                            .font(.callout.weight(.medium))
                             .monospacedDigit()
+                            .fixedSize()
                     }
                     if !item.detail.isEmpty {
                         Text(item.detail).font(.subheadline).foregroundStyle(Color.cleanerSecondaryText)
                     }
-                    Text(item.reason).font(.subheadline).foregroundStyle(Color.cleanerSecondaryText)
                     if let warning = item.warning {
                         Label(warning, systemImage: "exclamationmark.triangle.fill")
                             .font(.subheadline)
                             .foregroundStyle(Color.cleanerWarningText)
                     }
-                    Text(item.consequence).font(.subheadline).foregroundStyle(Color.cleanerSecondaryText)
+                    Text(item.consequence)
+                        .font(.caption)
+                        .foregroundStyle(Color.cleanerSecondaryText)
                     HStack(spacing: 10) {
                         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
                             .buttonStyle(.link)
                             .font(.subheadline)
                         if !item.isSelectable {
-                            Text("LittleTidy does not remove this item.")
-                                .font(.subheadline)
+                            Text("Protected — not removable here.")
+                                .font(.caption)
                                 .foregroundStyle(Color.cleanerSecondaryText)
                         }
                     }

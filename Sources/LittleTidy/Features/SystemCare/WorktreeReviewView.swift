@@ -102,7 +102,7 @@ struct WorktreeReviewView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("Agent worktrees").font(.title2.bold())
+                Text("Agent Worktrees").font(.title2.weight(.semibold))
                 Spacer()
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction).disabled(model.isRemoving)
             }
@@ -116,7 +116,7 @@ struct WorktreeReviewView: View {
             }
             Text("Registered linked worktrees only. Nothing is selected automatically. Review each worktree and stop its owning agent before removal.")
                 .font(.caption).foregroundStyle(.secondary)
-            if let message = model.message { Text(message).font(.callout).foregroundStyle(Color.cleanerWarning).textSelection(.enabled) }
+            if let message = model.message { Text(message).font(.callout).foregroundStyle(Color.cleanerWarningText).textSelection(.enabled) }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     if let inspection = model.inspection {

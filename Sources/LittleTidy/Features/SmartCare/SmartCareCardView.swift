@@ -16,7 +16,7 @@ struct SmartCareCardView: View {
     let store: ScanReviewStore
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 9) {
                 SmartCareTile(symbol: card.cardID.symbolName)
                 Text(card.cardID.title).font(.headline)
@@ -24,7 +24,7 @@ struct SmartCareCardView: View {
                 SmartCareCardChip(state: card.state)
             }
             SmartCareCardValueArea(card: card)
-                .frame(minHeight: 58, alignment: .topLeading)
+                .frame(minHeight: 48, alignment: .topLeading)
             SmartCareCardNotices(
                 permanentBytes: permanentBytes,
                 leftOutCount: leftOutCount,
@@ -42,9 +42,9 @@ struct SmartCareCardView: View {
                 store: store
             )
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, minHeight: 190, alignment: .topLeading)
-        .cleanerInteractiveSurface(cornerRadius: 12)
+        .padding(14)
+        .frame(maxWidth: .infinity, minHeight: 162, alignment: .topLeading)
+        .cleanerInteractiveSurface(cornerRadius: 10)
         .opacity(card.isEmpty ? 0.78 : 1)
         .accessibilityElement(children: .contain)
     }
@@ -143,7 +143,7 @@ private struct SmartCareCardReadyValue: View {
         if let headline = headlineText {
             VStack(alignment: .leading, spacing: 4) {
                 Text(headline)
-                    .font(.system(size: 26, weight: .semibold))
+                    .font(.title2.weight(.semibold))
                     .monospacedDigit()
                 if let info = infoText {
                     Text(info).font(.callout).foregroundStyle(Color.cleanerSecondaryText).lineLimit(2)
@@ -192,11 +192,10 @@ private struct SmartCareCardNotices: View {
                 if leftOutCount > 0 {
                     SmartCareCardNotice(
                         symbol: "hand.raised",
-                        text: "\(counted(leftOutCount, "item")) left out",
+                        text: "\(counted(leftOutCount, "item")) waiting for Xcode (\(ByteCountFormatter.cleanerString(from: leftOutBytes)))",
                         tint: Color.cleanerWarningText,
                         fill: Color.cleanerWarning
                     )
-                    .help("\(ByteCountFormatter.cleanerString(from: leftOutBytes)) left out for now: quit Xcode to include.")
                 }
             }
         }

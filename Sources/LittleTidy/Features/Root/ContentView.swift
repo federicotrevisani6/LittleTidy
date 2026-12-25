@@ -83,7 +83,8 @@ struct ContentView: View {
                     .overlay(
                         VStack(spacing: 12) {
                             Image(systemName: "arrow.down.doc.fill")
-                                .font(.system(size: 48))
+                                .font(.largeTitle)
+                                .imageScale(.large)
                                 .foregroundStyle(Color.accentColor)
                                 .accessibilityHidden(true)
                             Text("Drop folder to scan or application to inspect leftovers")

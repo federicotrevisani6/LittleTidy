@@ -47,9 +47,9 @@ private struct GeneralSettingsTab: View {
                 Toggle("Automatically check for updates", isOn: $updaterManager.automaticallyChecksForUpdates)
 
                 HStack {
-                    Text("Keep LittleTidy current with the latest macOS cleanup rules and safety guards.")
+                    Text("Check for newer releases manually.")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.cleanerSecondaryText)
                     Spacer()
                     Button("Check for Updates…") {
                         updaterManager.checkForUpdates()
@@ -63,12 +63,12 @@ private struct GeneralSettingsTab: View {
 
             Section {
                 Label {
-                    Text("100% local and private. Scans, file paths, and diagnostics never leave your Mac.")
+                    Text("Scans, file paths, and diagnostics stay on this Mac.")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.cleanerSecondaryText)
                 } icon: {
                     Image(systemName: "lock.fill")
-                        .foregroundStyle(Color.cleanerSuccess)
+                        .foregroundStyle(Color.cleanerSuccessText)
                 }
                 .labelIconToTitleSpacing(8)
             } header: {
@@ -213,9 +213,9 @@ private struct PermissionsSettingsTab: View {
 
     private func areaColor(for status: FolderAccessStatus) -> Color {
         switch status {
-        case .allowed: Color.cleanerSuccess
-        case .denied, .unknown: Color.cleanerWarning
-        case .notPresent: .secondary
+        case .allowed: Color.cleanerSuccessText
+        case .denied, .unknown: Color.cleanerWarningText
+        case .notPresent: Color.cleanerSecondaryText
         }
     }
 }
@@ -505,9 +505,9 @@ private struct NotificationsSettingsTab: View {
 
     private func color(for severity: NotificationDiagnosticSeverity) -> Color {
         switch severity {
-        case .healthy: Color.cleanerSuccess
-        case .warning: Color.cleanerWarning
-        case .error: Color.cleanerDanger
+        case .healthy: Color.cleanerSuccessText
+        case .warning: Color.cleanerWarningText
+        case .error: Color.cleanerDangerText
         }
     }
 }
@@ -605,15 +605,15 @@ private struct DeletionSafetySettingsTab: View {
                         } icon: {
                             Image(systemName: "exclamationmark.triangle.fill")
                         }
-                        .foregroundStyle(Color.cleanerDanger)
+                        .foregroundStyle(Color.cleanerDangerText)
                         .labelIconToTitleSpacing(8)
                         .padding(10)
                         .background(Color.cleanerDanger.opacity(0.1))
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     } else {
-                        Text("Files move to the macOS Trash via FileManager.trashItem and can be restored.")
+                        Text("Files move to the macOS Trash and can be restored from Finder.")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.cleanerSecondaryText)
                     }
                 }
                 .padding(.vertical, 4)

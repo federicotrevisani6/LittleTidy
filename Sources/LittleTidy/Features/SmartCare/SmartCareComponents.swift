@@ -54,14 +54,26 @@ struct SmartCareTile: View {
     let symbol: String
     var tint: Color = Color.cleanerSecondaryText
     var fill: Color = SmartCareTile.defaultFill
-    var size: CGFloat = 30
+    @ScaledMetric private var scaledSize: CGFloat
+
+    init(
+        symbol: String,
+        tint: Color = Color.cleanerSecondaryText,
+        fill: Color = SmartCareTile.defaultFill,
+        size: CGFloat = 30
+    ) {
+        self.symbol = symbol
+        self.tint = tint
+        self.fill = fill
+        _scaledSize = ScaledMetric(wrappedValue: size, relativeTo: .body)
+    }
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: size * 0.5, weight: .semibold))
+            .font(.system(size: scaledSize * 0.5, weight: .semibold))
             .foregroundStyle(tint)
-            .frame(width: size, height: size)
-            .background(fill, in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
+            .frame(width: scaledSize, height: scaledSize)
+            .background(fill, in: RoundedRectangle(cornerRadius: scaledSize * 0.28, style: .continuous))
             .accessibilityHidden(true)
     }
 }

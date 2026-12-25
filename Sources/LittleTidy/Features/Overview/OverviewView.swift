@@ -52,9 +52,9 @@ private struct OverviewHeaderView: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 16) {
+        HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text("System Storage Overview")
+                Text("Storage Overview")
                     .font(.title2.weight(.semibold))
 
                 if store.isScanning {
@@ -62,21 +62,21 @@ private struct OverviewHeaderView: View {
                         ProgressView()
                             .controlSize(.small)
                         Text(store.statusMessage)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(.subheadline)
+                            .foregroundStyle(Color.cleanerSecondaryText)
                     }
                 } else if totalReclaimableBytes > 0 {
                     Text(recommendationSummary)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.subheadline)
+                        .foregroundStyle(Color.cleanerSecondaryText)
                 } else {
-                    Text("Scanned locations up to date. No pending cleanup items.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    Text("No pending recommendations.")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.cleanerSecondaryText)
                 }
             }
 
-            Spacer()
+            Spacer(minLength: 12)
 
             if !store.isScanning {
                 OverviewRecommendedCleanupAction(
@@ -91,7 +91,7 @@ private struct OverviewHeaderView: View {
             } label: {
                 Label(
                     store.isScanning ? "Cancel Scan" : "Scan Now",
-                    systemImage: store.isScanning ? "xmark.circle" : "arrow.triangle.2.circlepath"
+                    systemImage: store.isScanning ? "xmark.circle" : "arrow.clockwise"
                 )
             }
             .buttonStyle(.bordered)
@@ -128,8 +128,8 @@ private struct OverviewRecommendedCleanupAction: View {
             } label: {
                 Label("Review Recommendations", systemImage: "checkmark.seal")
             }
-            .menuStyle(.borderlessButton)
             .buttonStyle(.borderedProminent)
+            .fixedSize()
         } else if developerBytes > 0 {
             Button {
                 store.selectedSection = .developerStorage
@@ -238,76 +238,70 @@ private struct OverviewCategoryBreakdownSection: View {
             VStack(spacing: 0) {
                 CategoryRow(
                     title: "Developer Storage",
-                    detail: "Xcode data, simulators, package caches, AI models, caches, and sessions",
+                    detail: "Xcode data, simulators, package caches, and AI tools",
                     systemImage: "hammer",
-                    color: .blue,
                     totalBytes: store.totalDeveloperBytes,
-                    reclaimableBytes: store.recommendedDeveloperReclaimableBytes,
+                    safeBytes: store.recommendedDeveloperReclaimableBytes,
                     targetSection: .developerStorage,
                     store: store
                 )
 
-                Divider()
+                Divider().padding(.leading, 44)
 
                 CategoryRow(
                     title: "Application Caches",
-                    detail: "User application caches in ~/Library/Caches and developer tool caches",
+                    detail: "App and developer caches rebuilt automatically",
                     systemImage: "shippingbox",
-                    color: .green,
                     totalBytes: store.reclaimableBytes(for: .cache),
-                    reclaimableBytes: store.reclaimableBytes(for: .cache),
+                    safeBytes: store.reclaimableBytes(for: .cache),
                     targetSection: .caches,
                     store: store
                 )
 
-                Divider()
+                Divider().padding(.leading, 44)
 
                 CategoryRow(
                     title: "Duplicate Files",
-                    detail: "Exact byte-for-byte duplicate copies verified by SHA-256 hash",
+                    detail: "Exact duplicate copies",
                     systemImage: "doc.on.doc",
-                    color: .orange,
                     totalBytes: store.reclaimableBytes(for: .duplicate),
-                    reclaimableBytes: store.reclaimableBytes(for: .duplicate),
+                    safeBytes: store.reclaimableBytes(for: .duplicate),
                     targetSection: .duplicates,
                     store: store
                 )
 
-                Divider()
+                Divider().padding(.leading, 44)
 
                 CategoryRow(
                     title: "Large Files",
-                    detail: "Files, disk images, and archives exceeding the threshold",
+                    detail: "Files above your size threshold",
                     systemImage: "internaldrive",
-                    color: .purple,
                     totalBytes: store.reclaimableBytes(for: .largeFile),
-                    reclaimableBytes: store.reclaimableBytes(for: .largeFile),
+                    safeBytes: nil,
                     targetSection: .largeFiles,
                     store: store
                 )
 
-                Divider()
+                Divider().padding(.leading, 44)
 
                 CategoryRow(
                     title: "Applications",
-                    detail: "Installed applications and associated ~/Library support data",
+                    detail: "Installed apps and optional support data",
                     systemImage: "app.badge",
-                    color: .pink,
                     totalBytes: store.reclaimableBytes(for: .unusedApp),
-                    reclaimableBytes: store.reclaimableBytes(for: .unusedApp),
+                    safeBytes: nil,
                     targetSection: .unusedApps,
                     store: store
                 )
 
-                Divider()
+                Divider().padding(.leading, 44)
 
                 CategoryRow(
                     title: "Storage Map",
-                    detail: "Hierarchical squarified treemap of your largest folders",
+                    detail: "Visual map of your largest folders",
                     systemImage: "chart.pie",
-                    color: .teal,
                     totalBytes: store.scannedBytes,
-                    reclaimableBytes: nil,
+                    safeBytes: nil,
                     targetSection: .storage,
                     store: store
                 )
@@ -361,7 +355,8 @@ private struct OverviewLargestFoldersSection: View {
 
                         Text(ByteCountFormatter.cleanerString(from: folder.bytes))
                             .font(.subheadline.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.cleanerSecondaryText)
+                            .fixedSize()
 
                         Button {
                             store.revealInFinder(forURL: folder.url)
@@ -371,6 +366,7 @@ private struct OverviewLargestFoldersSection: View {
                         .buttonStyle(.plain)
                         .foregroundStyle(.secondary)
                         .help("Reveal in Finder")
+                        .accessibilityLabel("Reveal \(folder.url.lastPathComponent) in Finder")
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 9)
@@ -394,15 +390,17 @@ private struct LegendItem: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Circle()
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
                 .fill(color)
                 .frame(width: 8, height: 8)
+                .accessibilityHidden(true)
             Text(title)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.cleanerSecondaryText)
             Text(ByteCountFormatter.cleanerString(from: size))
                 .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.cleanerSecondaryText)
+                .fixedSize()
         }
     }
 }
@@ -411,27 +409,25 @@ private struct CategoryRow: View {
     let title: String
     let detail: String
     let systemImage: String
-    let color: Color
     let totalBytes: Int64
-    let reclaimableBytes: Int64?
+    let safeBytes: Int64?
     let targetSection: SidebarSection
     let store: ScanReviewStore
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
             Image(systemName: systemImage)
                 .font(.body)
-                .foregroundStyle(color)
-                .frame(width: 28, height: 28)
-                .background(color.opacity(0.12))
-                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .foregroundStyle(.secondary)
+                .frame(width: 22)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.subheadline.weight(.medium))
                 Text(detail)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(.caption)
+                    .foregroundStyle(Color.cleanerSecondaryText)
                     .lineLimit(1)
             }
 
@@ -439,28 +435,28 @@ private struct CategoryRow: View {
 
             VStack(alignment: .trailing, spacing: 2) {
                 Text(ByteCountFormatter.cleanerString(from: totalBytes))
-                    .font(.subheadline.monospacedDigit())
+                    .font(.subheadline.weight(.medium).monospacedDigit())
+                    .fixedSize()
 
-                if let reclaim = reclaimableBytes, reclaim > 0 {
-                    Text("\(ByteCountFormatter.cleanerString(from: reclaim)) reclaimable")
+                if let safe = safeBytes, safe > 0 {
+                    Text("\(ByteCountFormatter.cleanerString(from: safe)) safe")
                         .font(.caption2.weight(.medium))
-                        .foregroundStyle(Color.cleanerSuccess)
+                        .foregroundStyle(Color.cleanerSuccessText)
+                        .fixedSize()
                 }
             }
 
-            Button {
-                store.selectedSection = targetSection
-            } label: {
-                Image(systemName: "chevron.right")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
-            .buttonStyle(.plain)
+            Image(systemName: "chevron.right")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .contentShape(Rectangle())
         .onTapGesture { store.selectedSection = targetSection }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -472,17 +468,17 @@ private struct PermissionBanner: View {
             VStack(alignment: .leading, spacing: 6) {
                 Label("Permissions & Full Disk Access", systemImage: "lock.shield")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.cleanerWarning)
+                    .foregroundStyle(Color.cleanerWarningText)
 
                 ForEach(items, id: \.id) { item in
                     Text("• \(item.title): \(item.detail)")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.cleanerSecondaryText)
                 }
                 if let hint = FullDiskAccess.settingsHint {
                     Text(hint)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.cleanerSecondaryText)
                 }
             }
 
@@ -493,7 +489,7 @@ private struct PermissionBanner: View {
             }
             .controlSize(.small)
         }
-        .padding(12)
-        .cleanerSubtleSurface()
+        .padding(14)
+        .cleanerSurface()
     }
 }

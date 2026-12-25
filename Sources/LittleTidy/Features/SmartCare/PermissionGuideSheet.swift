@@ -24,17 +24,18 @@ struct PermissionGuideSheet: View {
                 PermissionGuideItemPanel(item: item, store: store)
             }
 
-            Label("LittleTidy reads these locations on this Mac only. Nothing is sent anywhere.", systemImage: "lock")
+            Label("All checks run locally on this Mac.", systemImage: "lock")
                 .font(.subheadline)
                 .foregroundStyle(Color.cleanerSecondaryText)
 
             HStack {
                 Spacer()
                 if store.permissionItems.contains(where: { $0.state != .confirmed }) {
-                    Button("Not Now") { store.dismissPermissionGuide() }.keyboardShortcut(.cancelAction)
-                    Button("Done") { store.dismissPermissionGuide() }.keyboardShortcut(.defaultAction)
+                    Button("Not Now") { store.dismissPermissionGuide() }
+                        .keyboardShortcut(.cancelAction)
                 } else {
-                    Button("Done") { store.dismissPermissionGuide() }.keyboardShortcut(.defaultAction)
+                    Button("Done") { store.dismissPermissionGuide() }
+                        .keyboardShortcut(.defaultAction)
                 }
             }
         }

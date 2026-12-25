@@ -37,16 +37,16 @@ struct CleanupPlanView: View {
 
                 if let cleanupErrorMessage = store.cleanupErrorMessage {
                     Label(cleanupErrorMessage, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(Color.cleanerWarning)
+                        .foregroundStyle(Color.cleanerWarningText)
                         .padding(12)
-                        .cleanerSubtleSurface()
+                        .cleanerSurface()
                 }
 
                 if let cleanupResultMessage = store.cleanupResultMessage {
                     Label(cleanupResultMessage, systemImage: "checkmark.circle")
-                        .foregroundStyle(Color.cleanerSuccess)
+                        .foregroundStyle(Color.cleanerSuccessText)
                         .padding(12)
-                        .cleanerSubtleSurface()
+                        .cleanerSurface()
                 }
 
                 CleanupReportView(store: store)
@@ -66,33 +66,11 @@ struct CleanupPlanView: View {
 
     private var cleanupConfirmationMessage: String {
         let isPermanent = store.deletionMode.isPermanent
-        var lines = [
-            isPermanent
-                ? "\(counted(store.selectedFilesystemEntryCount, "file or folder", plural: "files & folders")) (\(ByteCountFormatter.cleanerString(from: store.selectedBytes))) will be PERMANENTLY deleted, skipping Trash."
-                : "\(counted(store.selectedFilesystemEntryCount, "file or folder", plural: "files & folders")) (\(ByteCountFormatter.cleanerString(from: store.selectedBytes))) will be moved to Trash.",
-            isPermanent
-                ? "WARNING: This operation is permanent and cannot be undone."
-                : "This does not permanently delete them.",
-            "System folders are excluded."
-        ]
-
-        let breakdown = store.selectedCategoryBreakdown
-        if !breakdown.isEmpty {
-            lines.append("")
-            lines.append(contentsOf: breakdown.map { category, count, bytes in
-                "\(category.displayTitle): \(counted(count, "item")), \(ByteCountFormatter.cleanerString(from: bytes))"
-            })
-        }
-
-        let riskBreakdown = store.selectedRiskBreakdown
-        if !riskBreakdown.isEmpty {
-            lines.append("")
-            lines.append(contentsOf: riskBreakdown.map { risk, count, bytes in
-                "\(risk.title): \(counted(count, "item")), \(ByteCountFormatter.cleanerString(from: bytes))"
-            })
-        }
-
-        return lines.joined(separator: "\n")
+        let countText = counted(store.selectedFilesystemEntryCount, "file or folder", plural: "files & folders")
+        let sizeText = ByteCountFormatter.cleanerString(from: store.selectedBytes)
+        return isPermanent
+            ? "\(countText) (\(sizeText)) will be permanently erased, skipping Trash. This cannot be undone. System folders are excluded."
+            : "\(countText) (\(sizeText)) will move to the Trash. You can restore them from Finder. System folders are excluded."
     }
 }
 
@@ -207,24 +185,13 @@ private struct CleanupPlanSummaryPanel: View {
     @Binding var showingCleanupConfirmation: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Button {
-                        store.selectedSection = .smartCare
-                    } label: {
-                        Label("Back", systemImage: "chevron.left")
-                            .font(.subheadline)
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-
-                    Text("Cleanup Plan")
-                        .font(.largeTitle.weight(.semibold))
-                    Text(store.deletionMode.isPermanent ? "Final review. These items will be erased, not moved to the Trash." : "Final review before moving anything to Trash.")
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
+        VStack(alignment: .leading, spacing: 14) {
+            CleanerPageHeader(
+                "Cleanup Plan",
+                subtitle: store.deletionMode.isPermanent
+                    ? "Selected items will be erased permanently, skipping the Trash."
+                    : "Review selected items before moving them to the Trash."
+            ) {
                 Button {
                     if store.validateCleanupPlan() != nil {
                         store.manualReviewConfirmed = !store.selectedNeedsManualReview
@@ -238,39 +205,45 @@ private struct CleanupPlanSummaryPanel: View {
                 }
                 .disabled(!validation.canMoveToTrash)
                 .buttonStyle(.borderedProminent)
+                .tint(store.deletionMode.isPermanent ? Color.cleanerDanger : Color.accentColor)
                 .accessibilityHint("Opens the final confirmation before removing selected items.")
             }
 
-            HStack(alignment: .top, spacing: 28) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("\(counted(store.selectedItems.count, "item")) selected", systemImage: "checkmark.circle")
-                    Label("\(counted(store.selectedFilesystemEntryCount, "file or folder", plural: "files & folders")) planned", systemImage: "doc.badge.gearshape")
-                    Label(ByteCountFormatter.cleanerString(from: store.selectedBytes), systemImage: "externaldrive.badge.minus")
-                    Label(appSupportDataSummary, systemImage: "lock.shield")
-                        .foregroundStyle(.secondary)
+            HStack(alignment: .top, spacing: 24) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(ByteCountFormatter.cleanerString(from: store.selectedBytes))
+                        .font(.title2.weight(.semibold).monospacedDigit())
+                    Text("\(counted(store.selectedItems.count, "item")) · \(counted(store.selectedFilesystemEntryCount, "file or folder", plural: "files & folders"))")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.cleanerSecondaryText)
+                    Text(appSupportDataSummary)
+                        .font(.caption)
+                        .foregroundStyle(Color.cleanerSecondaryText)
                 }
+                .frame(minWidth: 220, alignment: .leading)
 
                 Divider()
 
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 6) {
                     Label(validation.title, systemImage: iconName)
-                        .font(.headline)
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(iconColor)
 
                     Text(validation.detail)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.cleanerSecondaryText)
 
                     ForEach(validation.warnings, id: \.self) { warning in
                         Label(warning, systemImage: "exclamationmark.triangle")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.cleanerWarningText)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .padding(14)
+            .cleanerSurface()
         }
-        .padding(18)
-        .cleanerSurface()
     }
 
     private var iconName: String {
@@ -287,11 +260,11 @@ private struct CleanupPlanSummaryPanel: View {
     private var iconColor: Color {
         switch validation.state {
         case .checking, .noSelection:
-            return .secondary
+            return .cleanerSecondaryText
         case .ready:
-            return .cleanerSuccess
+            return .cleanerSuccessText
         case .blocked:
-            return .cleanerWarning
+            return .cleanerWarningText
         }
     }
 
@@ -329,13 +302,13 @@ private struct CleanupCategoryGroupsView: View {
             if items.isEmpty {
                 HStack(spacing: 12) {
                     PlanCategoryButton(
-                        title: "Caches",
+                        title: "Application Caches",
                         systemImage: "shippingbox",
                         targetSection: .caches,
                         store: store
                     )
                     PlanCategoryButton(
-                        title: "Duplicates",
+                        title: "Duplicate Files",
                         systemImage: "doc.on.doc",
                         targetSection: .duplicates,
                         store: store
@@ -488,9 +461,9 @@ private struct PlanItemRow: View {
 
     private var riskColor: Color {
         switch ReviewRisk.risk(for: item.confidence) {
-        case .low: .cleanerSuccess
-        case .review: .cleanerWarning
-        case .careful: .cleanerDanger
+        case .low: .cleanerSuccessText
+        case .review: .cleanerWarningText
+        case .careful: .cleanerDangerText
         }
     }
 }
@@ -504,13 +477,13 @@ private struct CleanupCategoryGroup {
     var title: String {
         switch category {
         case .duplicate:
-            return "Duplicates"
+            return "Duplicate Files"
         case .largeFile:
             return "Large Files"
         case .unusedApp:
-            return "Unused Apps"
+            return "Applications"
         case .cache:
-            return "Caches"
+            return "Application Caches"
         }
     }
 
@@ -544,8 +517,8 @@ private struct CleanupHistoryView: View {
                             Spacer()
 
                             Text(ByteCountFormatter.cleanerString(from: entry.bytesFreed))
-                                .font(.headline)
-                                .foregroundStyle(Color.cleanerSuccess)
+                                .font(.headline.monospacedDigit())
+                                .foregroundStyle(Color.cleanerSuccessText)
                         }
                     }
 
@@ -620,8 +593,9 @@ private struct CleanupReportView: View {
                     Button {
                         store.startOrCancelScan()
                     } label: {
-                        Label("Rescan", systemImage: "arrow.triangle.2.circlepath")
+                        Label("Rescan", systemImage: "arrow.clockwise")
                     }
+                    .controlSize(.small)
                     .disabled(store.isScanning)
                     if store.cleanupReportItems.contains(where: { $0.destinationURL != nil }) {
                         Button {
@@ -629,6 +603,7 @@ private struct CleanupReportView: View {
                         } label: {
                             Label("Open Trash", systemImage: "trash")
                         }
+                        .controlSize(.small)
                     }
                     if failedCount > 0 {
                         Button {
@@ -636,6 +611,7 @@ private struct CleanupReportView: View {
                         } label: {
                             Label("Retry Failed", systemImage: "arrow.clockwise")
                         }
+                        .controlSize(.small)
                     }
                 }
 
@@ -685,18 +661,19 @@ private struct CleanupReportRow: View {
                 .frame(width: 20)
 
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(status.rawValue)
                         .font(.subheadline.weight(.semibold))
                     if let category {
-                        Text(category.rawValue)
+                        Text(category.displayTitle)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.cleanerSecondaryText)
                     }
                     Spacer()
                     Text(ByteCountFormatter.cleanerString(from: bytes))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(Color.cleanerSecondaryText)
+                        .fixedSize()
                 }
 
                 Text(sourceURL.path(percentEncoded: false))
@@ -721,7 +698,7 @@ private struct CleanupReportRow: View {
                 if status == .skipped || status.isStillThere {
                     Text(message)
                         .font(.caption2)
-                        .foregroundStyle(status.isStillThere ? Color.cleanerWarning : Color.secondary)
+                        .foregroundStyle(status.isStillThere ? Color.cleanerWarningText : Color.cleanerSecondaryText)
                         .lineLimit(2)
                 }
             }
@@ -759,11 +736,11 @@ private struct CleanupReportRow: View {
     private var iconColor: Color {
         switch status {
         case .moved, .deleted:
-            return .cleanerSuccess
+            return .cleanerSuccessText
         case .skipped:
-            return .secondary
+            return .cleanerSecondaryText
         case .cameBack, .failed:
-            return .cleanerWarning
+            return .cleanerWarningText
         }
     }
 }

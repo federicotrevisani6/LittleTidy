@@ -12,7 +12,7 @@ struct DeveloperStorageView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 14) {
                 DeveloperStorageHeader(
                     isScanning: store.isScanningDeveloperStorage,
                     totalBytes: store.totalDeveloperBytes,
@@ -218,38 +218,30 @@ private struct DeveloperStorageHeader: View {
     @Binding var showingHomebrewPackages: Bool
 
     var body: some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Developer Storage")
-                    .font(.title2.weight(.semibold))
-                Text("Xcode data, simulators, package managers, and local AI models, caches, and sessions.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: 680, alignment: .leading)
-            }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 6) {
+        CleanerPageHeader(
+            "Developer Storage",
+            subtitle: "Xcode data, simulators, package caches, and local AI tools."
+        ) {
+            HStack(spacing: 10) {
                 Text(ByteCountFormatter.cleanerString(from: totalBytes))
-                    .font(.title3.weight(.bold).monospacedDigit())
-                HStack(spacing: 8) {
-                    Button {
-                        showingHomebrewPackages = true
-                    } label: {
-                        Label("Homebrew Packages…", systemImage: "shippingbox")
-                    }
-                    .controlSize(.small)
-                    Button {
-                        store.refreshDeveloperStorage()
-                    } label: {
-                        Label(isScanning ? "Scanning…" : "Rescan", systemImage: "arrow.clockwise")
-                    }
-                    .disabled(isScanning)
-                    .controlSize(.small)
+                    .font(.headline.monospacedDigit())
+                    .foregroundStyle(Color.cleanerSecondaryText)
+                    .fixedSize()
+                Button {
+                    showingHomebrewPackages = true
+                } label: {
+                    Label("Homebrew Packages…", systemImage: "shippingbox")
                 }
+                .controlSize(.small)
+                Button {
+                    store.refreshDeveloperStorage()
+                } label: {
+                    Label(isScanning ? "Scanning…" : "Rescan", systemImage: "arrow.clockwise")
+                }
+                .disabled(isScanning)
+                .controlSize(.small)
             }
         }
-        .padding(16)
-        .cleanerSurface()
     }
 }
 
@@ -261,38 +253,38 @@ private struct DeveloperStorageSummary: View {
     let unclassifiedBytes: Int64
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 0) {
             DeveloperStorageMetric(
                 title: "Recommended",
                 bytes: recommendedBytes,
                 detail: recommendedGuaranteedBytes < recommendedBytes
-                    ? "At least \(ByteCountFormatter.cleanerString(from: recommendedGuaranteedBytes)) freed right away"
+                    ? "≥ \(ByteCountFormatter.cleanerString(from: recommendedGuaranteedBytes)) right away"
                     : "Rebuildable or unavailable",
-                color: .cleanerSuccess,
-                systemImage: "checkmark.seal"
+                color: .cleanerSuccessText
             )
+            Divider()
             DeveloperStorageMetric(
                 title: "Review",
                 bytes: reviewBytes,
-                detail: "Check impact before removal",
-                color: .cleanerWarning,
-                systemImage: "eye"
+                detail: "Check before removing",
+                color: .cleanerWarningText
             )
+            Divider()
             DeveloperStorageMetric(
                 title: "Protected",
                 bytes: protectedBytes,
-                detail: "Active or valuable history",
-                color: .cleanerInfo,
-                systemImage: "lock.shield"
+                detail: "Active or valuable",
+                color: .cleanerInfoText
             )
+            Divider()
             DeveloperStorageMetric(
                 title: "Unclassified",
                 bytes: unclassifiedBytes,
                 detail: "Diagnosis only",
-                color: .secondary,
-                systemImage: "questionmark.folder"
+                color: .cleanerSecondaryText
             )
         }
+        .cleanerSurface()
     }
 }
 
@@ -301,23 +293,23 @@ private struct DeveloperStorageMetric: View {
     let bytes: Int64
     let detail: String
     let color: Color
-    let systemImage: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Label(title, systemImage: systemImage)
-                .font(.subheadline.weight(.semibold))
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.caption.weight(.semibold))
                 .foregroundStyle(color)
             Text(ByteCountFormatter.cleanerString(from: bytes))
-                .font(.title2.weight(.bold))
+                .font(.title3.weight(.semibold).monospacedDigit())
+                .fixedSize()
             Text(detail)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
+                .font(.caption2)
+                .foregroundStyle(Color.cleanerSecondaryText)
+                .lineLimit(1)
         }
-        .frame(maxWidth: .infinity, minHeight: 84, alignment: .topLeading)
-        .padding(14)
-        .cleanerSubtleSurface()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
         .accessibilityElement(children: .combine)
     }
 }
@@ -369,11 +361,11 @@ private struct DeveloperStorageCategorySection: View {
                         showingSimulatorResetConfirmation: $showingSimulatorResetConfirmation
                     )
                     if item.id != currentItems.last?.id {
-                        Divider().padding(.leading, 46)
+                        Divider().padding(.leading, 38)
                     }
                 }
             }
-            .cleanerSubtleSurface()
+            .cleanerSurface()
         }
     }
 }
@@ -410,29 +402,25 @@ private struct DeveloperStorageItemRow: View {
                         .help(item.activity == .active ? "Quit or shut down this item before selecting it." : "LittleTidy has no verified cleanup action for this item.")
                 }
 
-                Image(systemName: recommendationIcon(for: item.recommendation))
-                    .foregroundStyle(recommendationColor(for: item.recommendation))
-                    .frame(width: 22)
-
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 8) {
                         Text(item.name)
                             .font(.body.weight(.medium))
                             .lineLimit(1)
-                        Text(recommendationTitle(for: item.recommendation))
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(recommendationColor(for: item.recommendation))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(recommendationColor(for: item.recommendation).opacity(0.12), in: Capsule())
+                            .truncationMode(.middle)
+                        SmartCareChip(
+                            text: recommendationTitle(for: item.recommendation),
+                            tint: recommendationTextColor(for: item.recommendation),
+                            fill: recommendationFillColor(for: item.recommendation)
+                        )
                     }
                     Text(item.detail)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.cleanerSecondaryText)
                         .lineLimit(1)
                     Text(item.recommendationReason)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.cleanerSecondaryText)
                         .lineLimit(2)
                 }
 
@@ -440,13 +428,15 @@ private struct DeveloperStorageItemRow: View {
 
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(ByteCountFormatter.cleanerString(from: item.bytes))
-                        .font(.body.weight(.semibold))
+                        .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
+                        .fixedSize()
                     if item.hasSharedStorage {
                         Text("≥ \(ByteCountFormatter.cleanerString(from: item.guaranteedReclaimableBytes)) now")
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.cleanerSecondaryText)
                             .monospacedDigit()
+                            .fixedSize()
                             .help("Part of this item is shared with APFS clones or held by a Time Machine local snapshot. Removing it frees at least this much right away; the rest is freed when the clones are gone or macOS purges the snapshot.")
                     }
                 }
@@ -477,7 +467,7 @@ private struct DeveloperStorageItemRow: View {
                 }
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 11)
+            .padding(.vertical, 9)
         }
     }
 
@@ -490,16 +480,16 @@ private struct DeveloperStorageItemRow: View {
         }
     }
 
-    private func recommendationIcon(for recommendation: StorageRecommendation) -> String {
+    private func recommendationTextColor(for recommendation: StorageRecommendation) -> Color {
         switch recommendation {
-        case .recommended: "checkmark.seal.fill"
-        case .review: "eye.fill"
-        case .protected: "lock.shield.fill"
-        case .unclassified: "questionmark.folder.fill"
+        case .recommended: .cleanerSuccessText
+        case .review: .cleanerWarningText
+        case .protected: .cleanerInfoText
+        case .unclassified: .cleanerSecondaryText
         }
     }
 
-    private func recommendationColor(for recommendation: StorageRecommendation) -> Color {
+    private func recommendationFillColor(for recommendation: StorageRecommendation) -> Color {
         switch recommendation {
         case .recommended: .cleanerSuccess
         case .review: .cleanerWarning
@@ -523,14 +513,14 @@ private struct DeveloperStorageCleanupBar: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: hasIrreversibleOperations ? "exclamationmark.shield" : "trash")
-                .foregroundStyle(hasIrreversibleOperations ? Color.cleanerWarning : Color.cleanerSuccess)
+                .foregroundStyle(hasIrreversibleOperations ? Color.cleanerWarningText : Color.cleanerSuccessText)
                 .accessibilityLabel(deletionMode == .permanentDelete ? "Permanent deletion" : "Cleanup")
             VStack(alignment: .leading, spacing: 2) {
                 Text(selectionSummary)
                     .font(.subheadline.weight(.semibold))
                 Text(cleanupDescription)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.cleanerSecondaryText)
             }
             Spacer()
             Button {
@@ -544,8 +534,9 @@ private struct DeveloperStorageCleanupBar: View {
                 ? "Quit Xcode before cleaning the selected items."
                 : "Review the selected cleanup actions.")
         }
-        .padding(14)
-        .cleanerSubtleSurface()
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .cleanerSurface()
     }
 
     private var selectionSummary: String {
@@ -575,14 +566,15 @@ private struct DeveloperStorageCleanupBar: View {
 private struct DeveloperStorageXcodeRunningBanner: View {
     var body: some View {
         Label(
-            "Xcode is open. Projects and Simulators it is using are protected; other Xcode data waits until you quit it.",
+            "Xcode is open. Projects and simulators in use are protected; other Xcode data waits until you quit.",
             systemImage: "lock.shield.fill"
         )
         .font(.subheadline.weight(.medium))
-        .foregroundStyle(Color.cleanerWarning)
-        .padding(12)
+        .foregroundStyle(Color.cleanerWarningText)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .cleanerSubtleSurface()
+        .background(Color.cleanerWarning.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .accessibilityLabel("Xcode is open; items it is using are protected from cleanup")
     }
 }
@@ -595,18 +587,19 @@ private struct DeveloperStorageSnapshotBanner: View {
 
     var body: some View {
         Label {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("A Time Machine local snapshot from \(snapshotDescription) still holds \(ByteCountFormatter.cleanerString(from: heldBytes)) of the recommended data.")
+            VStack(alignment: .leading, spacing: 2) {
+                Text("A Time Machine snapshot from \(snapshotDescription) still holds \(ByteCountFormatter.cleanerString(from: heldBytes)) of recommended data.")
                     .font(.subheadline.weight(.medium))
-                Text("Cleaning removes it now, but the space returns only when macOS releases the snapshot. macOS does this automatically when space is needed, and Time Machine replaces local snapshots within 24 hours.")
+                Text("Cleaning removes it now; macOS reclaims the snapshot space automatically when needed.")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.cleanerSecondaryText)
             }
         } icon: {
             Image(systemName: "clock.arrow.circlepath")
-                .foregroundStyle(Color.cleanerInfo)
+                .foregroundStyle(Color.cleanerInfoText)
         }
-        .padding(12)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .cleanerSubtleSurface()
     }
@@ -690,23 +683,23 @@ private struct DeveloperStorageCleanupResultBanner: View {
                         "Cleanup complete: \(removedCount) removed · \(ByteCountFormatter.cleanerString(from: removedAllocatedBytes))",
                         systemImage: hasWarnings ? "exclamationmark.triangle" : "checkmark.circle"
                     )
-                    .foregroundStyle(hasWarnings ? Color.cleanerWarning : Color.cleanerSuccess)
+                    .foregroundStyle(hasWarnings ? Color.cleanerWarningText : Color.cleanerSuccessText)
                     if let verification {
                         Text(verification)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.cleanerSecondaryText)
                     }
                 }
                 Spacer()
                 if skippedCount > 0 {
                     Text("\(skippedCount) skipped")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.cleanerWarning)
+                        .foregroundStyle(Color.cleanerWarningText)
                 }
                 if failedCount > 0 {
                     Text("\(failedCount) failed")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.cleanerDanger)
+                        .foregroundStyle(Color.cleanerDangerText)
                 }
             }
             if !unresolvedItems.isEmpty {
@@ -762,12 +755,12 @@ private struct DeveloperStorageErrorBanner: View {
     var body: some View {
         HStack(spacing: 12) {
             Label(message, systemImage: "exclamationmark.triangle")
-                .foregroundStyle(Color.cleanerDanger)
+                .foregroundStyle(Color.cleanerDangerText)
             Spacer()
             Button("Try Again") { store.refreshDeveloperStorage() }
         }
         .padding(12)
-        .cleanerSubtleSurface()
+        .cleanerSurface()
     }
 }
 
